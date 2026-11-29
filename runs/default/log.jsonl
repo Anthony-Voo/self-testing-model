@@ -1,0 +1,149 @@
+{"event": "start", "level": 0, "cfg": {"gates": [30, 120], "inputs": [8, 32]}, "threads": 3, "time": "2026-11-23 09:42:21"}
+{"event": "train", "it": 20, "level": 0, "det_loss": 0.4901, "att_reward": -0.0031, "att_valid": 0.875, "att_evasion": 0.0806, "it_per_s": 2.34, "time": "2026-11-23 09:42:30"}
+{"event": "train", "it": 40, "level": 0, "det_loss": 0.1627, "att_reward": -0.0651, "att_valid": 0.875, "att_evasion": 0.0069, "it_per_s": 2.11, "time": "2026-11-23 09:42:39"}
+{"event": "train", "it": 60, "level": 0, "det_loss": 0.2067, "att_reward": 0.0076, "att_valid": 1.0, "att_evasion": 0.0076, "it_per_s": 2.04, "time": "2026-11-23 09:42:49"}
+{"event": "train", "it": 80, "level": 0, "det_loss": 0.1192, "att_reward": -0.04, "att_valid": 0.9375, "att_evasion": 0.0033, "it_per_s": 1.95, "time": "2026-11-23 09:42:59"}
+{"event": "train", "it": 100, "level": 0, "det_loss": 0.0032, "att_reward": -0.0366, "att_valid": 0.9375, "att_evasion": 0.0009, "it_per_s": 2.0, "time": "2026-11-23 09:43:09"}
+{"event": "train", "it": 120, "level": 0, "det_loss": 0.2142, "att_reward": 0.0564, "att_valid": 1.0, "att_evasion": 0.0564, "it_per_s": 2.05, "time": "2026-11-23 09:43:19"}
+{"event": "train", "it": 140, "level": 0, "det_loss": 0.0032, "att_reward": -0.0331, "att_valid": 0.9375, "att_evasion": 0.0006, "it_per_s": 2.01, "time": "2026-11-23 09:43:29"}
+{"event": "train", "it": 160, "level": 0, "det_loss": 0.0046, "att_reward": -0.0326, "att_valid": 0.9375, "att_evasion": 0.0004, "it_per_s": 2.06, "time": "2026-11-23 09:43:39"}
+{"event": "train", "it": 180, "level": 0, "det_loss": 0.0089, "att_reward": 0.0032, "att_valid": 1.0, "att_evasion": 0.0032, "it_per_s": 2.16, "time": "2026-11-23 09:43:48"}
+{"event": "train", "it": 200, "level": 0, "det_loss": 0.0164, "att_reward": -0.027, "att_valid": 0.9375, "att_evasion": 0.0055, "it_per_s": 1.93, "time": "2026-11-23 09:43:58"}
+{"event": "eval", "it": 200, "level": 0, "tpr": 1.0, "fpr": 0.0467, "bal_acc": 0.9767, "auc": 0.9998, "node_f1": 0.9867, "node_prec": 0.9744, "node_rec": 0.9994, "live_attacker_detected": 1.0, "best": true, "time": "2026-11-23 09:43:59"}
+{"event": "train", "it": 220, "level": 0, "det_loss": 0.0041, "att_reward": 0.0007, "att_valid": 1.0, "att_evasion": 0.0007, "it_per_s": 1.73, "time": "2026-11-23 09:44:10"}
+{"event": "train", "it": 240, "level": 0, "det_loss": 0.0561, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 2.08, "time": "2026-11-23 09:44:19"}
+{"event": "train", "it": 260, "level": 0, "det_loss": 0.4472, "att_reward": 0.0646, "att_valid": 1.0, "att_evasion": 0.0646, "it_per_s": 2.01, "time": "2026-11-23 09:44:29"}
+{"event": "train", "it": 280, "level": 0, "det_loss": 0.1962, "att_reward": 0.0013, "att_valid": 1.0, "att_evasion": 0.0013, "it_per_s": 2.09, "time": "2026-11-23 09:44:39"}
+{"event": "train", "it": 300, "level": 0, "det_loss": 0.0033, "att_reward": 0.0006, "att_valid": 1.0, "att_evasion": 0.0006, "it_per_s": 2.03, "time": "2026-11-23 09:44:49"}
+{"event": "train", "it": 320, "level": 0, "det_loss": 0.004, "att_reward": 0.0019, "att_valid": 1.0, "att_evasion": 0.0019, "it_per_s": 2.12, "time": "2026-11-23 09:44:58"}
+{"event": "train", "it": 340, "level": 0, "det_loss": 0.0025, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 1.96, "time": "2026-11-23 09:45:08"}
+{"event": "train", "it": 360, "level": 0, "det_loss": 0.0037, "att_reward": 0.001, "att_valid": 1.0, "att_evasion": 0.001, "it_per_s": 2.01, "time": "2026-11-23 09:45:18"}
+{"event": "train", "it": 380, "level": 0, "det_loss": 0.0083, "att_reward": -0.0506, "att_valid": 0.9375, "att_evasion": 0.0013, "it_per_s": 1.96, "time": "2026-11-23 09:45:29"}
+{"event": "train", "it": 400, "level": 0, "det_loss": 0.0029, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 2.08, "time": "2026-11-23 09:45:38"}
+{"event": "eval", "it": 400, "level": 0, "tpr": 1.0, "fpr": 0.0, "bal_acc": 1.0, "auc": 1.0, "node_f1": 0.999, "node_prec": 0.9987, "node_rec": 0.9994, "live_attacker_detected": 1.0, "best": true, "time": "2026-11-23 09:45:39"}
+{"event": "train", "it": 420, "level": 0, "det_loss": 0.002, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.94, "time": "2026-11-23 09:45:48"}
+{"event": "train", "it": 440, "level": 0, "det_loss": 0.0181, "att_reward": -0.0314, "att_valid": 0.9375, "att_evasion": 0.0008, "it_per_s": 1.96, "time": "2026-11-23 09:45:59"}
+{"event": "train", "it": 460, "level": 0, "det_loss": 0.0218, "att_reward": -0.0807, "att_valid": 0.875, "att_evasion": 0.0003, "it_per_s": 2.01, "time": "2026-11-23 09:46:09"}
+{"event": "train", "it": 480, "level": 0, "det_loss": 0.0013, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 2.04, "time": "2026-11-23 09:46:18"}
+{"event": "train", "it": 500, "level": 0, "det_loss": 0.0025, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 1.9, "time": "2026-11-23 09:46:29"}
+{"event": "train", "it": 520, "level": 0, "det_loss": 0.151, "att_reward": 0.0005, "att_valid": 1.0, "att_evasion": 0.0005, "it_per_s": 1.55, "time": "2026-11-23 09:46:42"}
+{"event": "train", "it": 540, "level": 0, "det_loss": 0.0142, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 1.52, "time": "2026-11-23 09:46:55"}
+{"event": "train", "it": 560, "level": 0, "det_loss": 0.2223, "att_reward": -0.0346, "att_valid": 0.9375, "att_evasion": 0.0002, "it_per_s": 1.48, "time": "2026-11-23 09:47:08"}
+{"event": "train", "it": 580, "level": 0, "det_loss": 0.0016, "att_reward": 0.0026, "att_valid": 1.0, "att_evasion": 0.0026, "it_per_s": 1.48, "time": "2026-11-23 09:47:22"}
+{"event": "train", "it": 600, "level": 0, "det_loss": 0.0021, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.47, "time": "2026-11-23 09:47:36"}
+{"event": "eval", "it": 600, "level": 0, "tpr": 1.0, "fpr": 0.0, "bal_acc": 1.0, "auc": 1.0, "node_f1": 0.9992, "node_prec": 0.9984, "node_rec": 1.0, "live_attacker_detected": 1.0, "best": true, "time": "2026-11-23 09:47:36"}
+{"event": "train", "it": 620, "level": 0, "det_loss": 0.002, "att_reward": -0.0328, "att_valid": 0.9375, "att_evasion": 0.0002, "it_per_s": 1.36, "time": "2026-11-23 09:47:50"}
+{"event": "train", "it": 640, "level": 0, "det_loss": 0.0017, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.39, "time": "2026-11-23 09:48:05"}
+{"event": "train", "it": 660, "level": 0, "det_loss": 0.0028, "att_reward": -0.0929, "att_valid": 0.875, "att_evasion": 0.0012, "it_per_s": 1.41, "time": "2026-11-23 09:48:19"}
+{"event": "train", "it": 680, "level": 0, "det_loss": 0.017, "att_reward": 0.0015, "att_valid": 1.0, "att_evasion": 0.0015, "it_per_s": 1.56, "time": "2026-11-23 09:48:32"}
+{"event": "train", "it": 700, "level": 0, "det_loss": 0.0011, "att_reward": 0.0005, "att_valid": 1.0, "att_evasion": 0.0005, "it_per_s": 1.51, "time": "2026-11-23 09:48:45"}
+{"event": "train", "it": 720, "level": 0, "det_loss": 0.0029, "att_reward": 0.0006, "att_valid": 1.0, "att_evasion": 0.0006, "it_per_s": 1.47, "time": "2026-11-23 09:48:59"}
+{"event": "train", "it": 740, "level": 0, "det_loss": 0.0017, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.55, "time": "2026-11-23 09:49:11"}
+{"event": "train", "it": 760, "level": 0, "det_loss": 0.004, "att_reward": 0.0007, "att_valid": 1.0, "att_evasion": 0.0007, "it_per_s": 1.55, "time": "2026-11-23 09:49:24"}
+{"event": "train", "it": 780, "level": 0, "det_loss": 0.0007, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 1.53, "time": "2026-11-23 09:49:37"}
+{"event": "train", "it": 800, "level": 0, "det_loss": 0.0044, "att_reward": 0.0006, "att_valid": 1.0, "att_evasion": 0.0006, "it_per_s": 1.52, "time": "2026-11-23 09:49:51"}
+{"event": "eval", "it": 800, "level": 0, "tpr": 1.0, "fpr": 0.0, "bal_acc": 1.0, "auc": 1.0, "node_f1": 0.9989, "node_prec": 0.9981, "node_rec": 0.9997, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 09:49:51"}
+{"event": "level_up", "level": 1, "cfg": {"gates": [45, 180], "inputs": [8, 48]}, "time": "2026-11-23 09:49:53"}
+{"event": "train", "it": 820, "level": 1, "det_loss": 0.0036, "att_reward": 0.0011, "att_valid": 1.0, "att_evasion": 0.0011, "it_per_s": 1.03, "time": "2026-11-23 09:50:10"}
+{"event": "train", "it": 840, "level": 1, "det_loss": 0.0086, "att_reward": 0.0022, "att_valid": 1.0, "att_evasion": 0.0022, "it_per_s": 1.2, "time": "2026-11-23 09:50:27"}
+{"event": "train", "it": 860, "level": 1, "det_loss": 0.0024, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 1.19, "time": "2026-11-23 09:50:43"}
+{"event": "train", "it": 880, "level": 1, "det_loss": 0.1445, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.09, "time": "2026-11-23 09:51:02"}
+{"event": "train", "it": 900, "level": 1, "det_loss": 0.0099, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.14, "time": "2026-11-23 09:51:19"}
+{"event": "train", "it": 920, "level": 1, "det_loss": 0.0111, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 1.13, "time": "2026-11-23 09:51:37"}
+{"event": "train", "it": 940, "level": 1, "det_loss": 0.0013, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.09, "time": "2026-11-23 09:51:55"}
+{"event": "train", "it": 960, "level": 1, "det_loss": 0.0276, "att_reward": 0.006, "att_valid": 1.0, "att_evasion": 0.006, "it_per_s": 1.07, "time": "2026-11-23 09:52:14"}
+{"event": "train", "it": 980, "level": 1, "det_loss": 0.0652, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.07, "time": "2026-11-23 09:52:33"}
+{"event": "train", "it": 1000, "level": 1, "det_loss": 0.0013, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 1.08, "time": "2026-11-23 09:52:51"}
+{"event": "eval", "it": 1000, "level": 1, "tpr": 0.9933, "fpr": 0.0, "bal_acc": 0.9967, "auc": 1.0, "node_f1": 0.9988, "node_prec": 1.0, "node_rec": 0.9975, "live_attacker_detected": 1.0, "best": true, "time": "2026-11-23 09:52:52"}
+{"event": "train", "it": 1020, "level": 1, "det_loss": 0.0012, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.08, "time": "2026-11-23 09:53:10"}
+{"event": "train", "it": 1040, "level": 1, "det_loss": 0.0043, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.2, "time": "2026-11-23 09:53:26"}
+{"event": "train", "it": 1060, "level": 1, "det_loss": 0.0006, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.17, "time": "2026-11-23 09:53:43"}
+{"event": "train", "it": 1080, "level": 1, "det_loss": 0.0017, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 1.14, "time": "2026-11-23 09:54:01"}
+{"event": "train", "it": 1100, "level": 1, "det_loss": 0.0376, "att_reward": 0.0015, "att_valid": 1.0, "att_evasion": 0.0015, "it_per_s": 1.11, "time": "2026-11-23 09:54:19"}
+{"event": "train", "it": 1120, "level": 1, "det_loss": 0.0937, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.08, "time": "2026-11-23 09:54:37"}
+{"event": "train", "it": 1140, "level": 1, "det_loss": 0.0005, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.06, "time": "2026-11-23 09:54:56"}
+{"event": "train", "it": 1160, "level": 1, "det_loss": 0.0012, "att_reward": -0.0493, "att_valid": 0.9375, "att_evasion": 0.0004, "it_per_s": 1.09, "time": "2026-11-23 09:55:15"}
+{"event": "train", "it": 1180, "level": 1, "det_loss": 0.0006, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.17, "time": "2026-11-23 09:55:32"}
+{"event": "train", "it": 1200, "level": 1, "det_loss": 0.0038, "att_reward": -0.0372, "att_valid": 0.9375, "att_evasion": 0.0002, "it_per_s": 1.13, "time": "2026-11-23 09:55:49"}
+{"event": "eval", "it": 1200, "level": 1, "tpr": 0.9867, "fpr": 0.0, "bal_acc": 0.9933, "auc": 0.9996, "node_f1": 0.9963, "node_prec": 0.9969, "node_rec": 0.9957, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 09:55:50"}
+{"event": "train", "it": 1220, "level": 1, "det_loss": 0.0013, "att_reward": 0.0018, "att_valid": 1.0, "att_evasion": 0.0018, "it_per_s": 1.12, "time": "2026-11-23 09:56:07"}
+{"event": "train", "it": 1240, "level": 1, "det_loss": 0.0401, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.13, "time": "2026-11-23 09:56:25"}
+{"event": "train", "it": 1260, "level": 1, "det_loss": 0.0041, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 1.1, "time": "2026-11-23 09:56:43"}
+{"event": "train", "it": 1280, "level": 1, "det_loss": 0.013, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.08, "time": "2026-11-23 09:57:02"}
+{"event": "train", "it": 1300, "level": 1, "det_loss": 0.0015, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.11, "time": "2026-11-23 09:57:20"}
+{"event": "train", "it": 1320, "level": 1, "det_loss": 0.0005, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.04, "time": "2026-11-23 09:57:39"}
+{"event": "train", "it": 1340, "level": 1, "det_loss": 0.0019, "att_reward": -0.0519, "att_valid": 0.9375, "att_evasion": 0.0008, "it_per_s": 1.11, "time": "2026-11-23 09:57:57"}
+{"event": "train", "it": 1360, "level": 1, "det_loss": 0.0009, "att_reward": -0.0356, "att_valid": 0.9375, "att_evasion": 0.0001, "it_per_s": 1.14, "time": "2026-11-23 09:58:15"}
+{"event": "train", "it": 1380, "level": 1, "det_loss": 0.024, "att_reward": 0.0005, "att_valid": 1.0, "att_evasion": 0.0005, "it_per_s": 1.12, "time": "2026-11-23 09:58:33"}
+{"event": "train", "it": 1400, "level": 1, "det_loss": 0.0156, "att_reward": -0.0392, "att_valid": 0.9375, "att_evasion": 0.0004, "it_per_s": 1.18, "time": "2026-11-23 09:58:50"}
+{"event": "eval", "it": 1400, "level": 1, "tpr": 0.99, "fpr": 0.0, "bal_acc": 0.995, "auc": 0.9991, "node_f1": 0.9972, "node_prec": 0.9991, "node_rec": 0.9954, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 09:58:51"}
+{"event": "train", "it": 1420, "level": 1, "det_loss": 0.0004, "att_reward": -0.041, "att_valid": 0.9375, "att_evasion": 0.0002, "it_per_s": 1.08, "time": "2026-11-23 09:59:08"}
+{"event": "train", "it": 1440, "level": 1, "det_loss": 0.0062, "att_reward": -0.0331, "att_valid": 0.9375, "att_evasion": 0.0006, "it_per_s": 1.17, "time": "2026-11-23 09:59:25"}
+{"event": "train", "it": 1460, "level": 1, "det_loss": 0.0078, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.18, "time": "2026-11-23 09:59:42"}
+{"event": "train", "it": 1480, "level": 1, "det_loss": 0.0021, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 1.15, "time": "2026-11-23 10:00:00"}
+{"event": "train", "it": 1500, "level": 1, "det_loss": 0.0006, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.03, "time": "2026-11-23 10:00:19"}
+{"event": "train", "it": 1520, "level": 1, "det_loss": 0.115, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.14, "time": "2026-11-23 10:00:37"}
+{"event": "train", "it": 1540, "level": 1, "det_loss": 0.0004, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.15, "time": "2026-11-23 10:00:54"}
+{"event": "train", "it": 1560, "level": 1, "det_loss": 0.0043, "att_reward": -0.0317, "att_valid": 0.9375, "att_evasion": 0.0004, "it_per_s": 1.24, "time": "2026-11-23 10:01:10"}
+{"event": "train", "it": 1580, "level": 1, "det_loss": 0.0033, "att_reward": -0.0559, "att_valid": 0.9375, "att_evasion": 0.0, "it_per_s": 1.18, "time": "2026-11-23 10:01:27"}
+{"event": "train", "it": 1600, "level": 1, "det_loss": 0.0019, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 1.16, "time": "2026-11-23 10:01:44"}
+{"event": "eval", "it": 1600, "level": 1, "tpr": 0.99, "fpr": 0.0, "bal_acc": 0.995, "auc": 1.0, "node_f1": 0.9974, "node_prec": 1.0, "node_rec": 0.9948, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 10:01:45"}
+{"event": "train", "it": 1620, "level": 1, "det_loss": 0.0005, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.11, "time": "2026-11-23 10:02:02"}
+{"event": "train", "it": 1640, "level": 1, "det_loss": 0.0002, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.19, "time": "2026-11-23 10:02:19"}
+{"event": "train", "it": 1660, "level": 1, "det_loss": 0.0038, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.18, "time": "2026-11-23 10:02:36"}
+{"event": "train", "it": 1680, "level": 1, "det_loss": 0.0002, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.22, "time": "2026-11-23 10:02:53"}
+{"event": "train", "it": 1700, "level": 1, "det_loss": 0.0009, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 1.14, "time": "2026-11-23 10:03:10"}
+{"event": "train", "it": 1720, "level": 1, "det_loss": 0.0035, "att_reward": 0.0075, "att_valid": 1.0, "att_evasion": 0.0075, "it_per_s": 1.16, "time": "2026-11-23 10:03:27"}
+{"event": "train", "it": 1740, "level": 1, "det_loss": 0.001, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 1.19, "time": "2026-11-23 10:03:44"}
+{"event": "train", "it": 1760, "level": 1, "det_loss": 0.0002, "att_reward": -0.0329, "att_valid": 0.9375, "att_evasion": 0.0001, "it_per_s": 1.19, "time": "2026-11-23 10:04:01"}
+{"event": "train", "it": 1780, "level": 1, "det_loss": 0.0108, "att_reward": -0.0735, "att_valid": 0.875, "att_evasion": 0.0002, "it_per_s": 1.22, "time": "2026-11-23 10:04:17"}
+{"event": "train", "it": 1800, "level": 1, "det_loss": 0.0009, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 1.12, "time": "2026-11-23 10:04:35"}
+{"event": "eval", "it": 1800, "level": 1, "tpr": 0.9933, "fpr": 0.0, "bal_acc": 0.9967, "auc": 0.9998, "node_f1": 0.9947, "node_prec": 0.9915, "node_rec": 0.9979, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 10:04:36"}
+{"event": "level_up", "level": 2, "cfg": {"gates": [67, 270], "inputs": [8, 72]}, "time": "2026-11-23 10:04:39"}
+{"event": "train", "it": 1820, "level": 2, "det_loss": 0.008, "att_reward": 0.0005, "att_valid": 1.0, "att_evasion": 0.0005, "it_per_s": 0.7, "time": "2026-11-23 10:05:04"}
+{"event": "train", "it": 1840, "level": 2, "det_loss": 0.0014, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 0.86, "time": "2026-11-23 10:05:27"}
+{"event": "train", "it": 1860, "level": 2, "det_loss": 0.0076, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.82, "time": "2026-11-23 10:05:52"}
+{"event": "train", "it": 1880, "level": 2, "det_loss": 0.0087, "att_reward": -0.0375, "att_valid": 0.9375, "att_evasion": 0.0002, "it_per_s": 0.85, "time": "2026-11-23 10:06:15"}
+{"event": "train", "it": 1900, "level": 2, "det_loss": 0.0091, "att_reward": -0.0424, "att_valid": 0.9375, "att_evasion": 0.0001, "it_per_s": 0.88, "time": "2026-11-23 10:06:38"}
+{"event": "train", "it": 1920, "level": 2, "det_loss": 0.0157, "att_reward": -0.0443, "att_valid": 0.9375, "att_evasion": 0.0029, "it_per_s": 0.85, "time": "2026-11-23 10:07:01"}
+{"event": "train", "it": 1940, "level": 2, "det_loss": 0.0016, "att_reward": 0.0003, "att_valid": 1.0, "att_evasion": 0.0003, "it_per_s": 0.86, "time": "2026-11-23 10:07:24"}
+{"event": "train", "it": 1960, "level": 2, "det_loss": 0.0013, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.84, "time": "2026-11-23 10:07:48"}
+{"event": "train", "it": 1980, "level": 2, "det_loss": 0.0007, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.8, "time": "2026-11-23 10:08:13"}
+{"event": "train", "it": 2000, "level": 2, "det_loss": 0.0009, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.82, "time": "2026-11-23 10:08:38"}
+{"event": "eval", "it": 2000, "level": 2, "tpr": 0.9833, "fpr": 0.0, "bal_acc": 0.9917, "auc": 0.9985, "node_f1": 0.9961, "node_prec": 1.0, "node_rec": 0.9921, "live_attacker_detected": 1.0, "best": true, "time": "2026-11-23 10:08:39"}
+{"event": "train", "it": 2020, "level": 2, "det_loss": 0.005, "att_reward": -0.0825, "att_valid": 0.875, "att_evasion": 0.0008, "it_per_s": 0.8, "time": "2026-11-23 10:09:03"}
+{"event": "train", "it": 2040, "level": 2, "det_loss": 0.0005, "att_reward": -0.0736, "att_valid": 0.875, "att_evasion": 0.0001, "it_per_s": 0.83, "time": "2026-11-23 10:09:27"}
+{"event": "train", "it": 2060, "level": 2, "det_loss": 0.0225, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.84, "time": "2026-11-23 10:09:50"}
+{"event": "train", "it": 2080, "level": 2, "det_loss": 0.0024, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.86, "time": "2026-11-23 10:10:14"}
+{"event": "train", "it": 2100, "level": 2, "det_loss": 0.0067, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.87, "time": "2026-11-23 10:10:37"}
+{"event": "train", "it": 2120, "level": 2, "det_loss": 0.0274, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.85, "time": "2026-11-23 10:11:00"}
+{"event": "train", "it": 2140, "level": 2, "det_loss": 0.0018, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.87, "time": "2026-11-23 10:11:23"}
+{"event": "train", "it": 2160, "level": 2, "det_loss": 0.0205, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.84, "time": "2026-11-23 10:11:47"}
+{"event": "train", "it": 2180, "level": 2, "det_loss": 0.0008, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.87, "time": "2026-11-23 10:12:10"}
+{"event": "train", "it": 2200, "level": 2, "det_loss": 0.0037, "att_reward": -0.0364, "att_valid": 0.9375, "att_evasion": 0.0004, "it_per_s": 0.84, "time": "2026-11-23 10:12:33"}
+{"event": "eval", "it": 2200, "level": 2, "tpr": 0.97, "fpr": 0.0, "bal_acc": 0.985, "auc": 0.9963, "node_f1": 0.9947, "node_prec": 1.0, "node_rec": 0.9895, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 10:12:35"}
+{"event": "train", "it": 2220, "level": 2, "det_loss": 0.0146, "att_reward": -0.0323, "att_valid": 0.9375, "att_evasion": 0.0007, "it_per_s": 0.81, "time": "2026-11-23 10:12:58"}
+{"event": "train", "it": 2240, "level": 2, "det_loss": 0.0121, "att_reward": 0.0021, "att_valid": 1.0, "att_evasion": 0.0021, "it_per_s": 0.84, "time": "2026-11-23 10:13:22"}
+{"event": "train", "it": 2260, "level": 2, "det_loss": 0.005, "att_reward": -0.0329, "att_valid": 0.9375, "att_evasion": 0.0001, "it_per_s": 0.8, "time": "2026-11-23 10:13:47"}
+{"event": "train", "it": 2280, "level": 2, "det_loss": 0.0022, "att_reward": 0.001, "att_valid": 1.0, "att_evasion": 0.001, "it_per_s": 0.78, "time": "2026-11-23 10:14:13"}
+{"event": "train", "it": 2300, "level": 2, "det_loss": 0.0009, "att_reward": 0.0002, "att_valid": 1.0, "att_evasion": 0.0002, "it_per_s": 0.79, "time": "2026-11-23 10:14:38"}
+{"event": "train", "it": 2320, "level": 2, "det_loss": 0.0064, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.81, "time": "2026-11-23 10:15:03"}
+{"event": "train", "it": 2340, "level": 2, "det_loss": 0.0012, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.82, "time": "2026-11-23 10:15:28"}
+{"event": "train", "it": 2360, "level": 2, "det_loss": 0.0027, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.88, "time": "2026-11-23 10:15:50"}
+{"event": "train", "it": 2380, "level": 2, "det_loss": 0.0002, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.84, "time": "2026-11-23 10:16:14"}
+{"event": "train", "it": 2400, "level": 2, "det_loss": 0.0016, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.83, "time": "2026-11-23 10:16:38"}
+{"event": "eval", "it": 2400, "level": 2, "tpr": 0.9867, "fpr": 0.0, "bal_acc": 0.9933, "auc": 0.9995, "node_f1": 0.9954, "node_prec": 0.997, "node_rec": 0.9938, "live_attacker_detected": 1.0, "best": true, "time": "2026-11-23 10:16:40"}
+{"event": "train", "it": 2420, "level": 2, "det_loss": 0.0176, "att_reward": -0.0346, "att_valid": 0.9375, "att_evasion": 0.0012, "it_per_s": 0.84, "time": "2026-11-23 10:17:02"}
+{"event": "train", "it": 2440, "level": 2, "det_loss": 0.0048, "att_reward": 0.0012, "att_valid": 1.0, "att_evasion": 0.0012, "it_per_s": 0.86, "time": "2026-11-23 10:17:25"}
+{"event": "train", "it": 2460, "level": 2, "det_loss": 0.0064, "att_reward": 0.0006, "att_valid": 1.0, "att_evasion": 0.0006, "it_per_s": 0.88, "time": "2026-11-23 10:17:48"}
+{"event": "train", "it": 2480, "level": 2, "det_loss": 0.0039, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.85, "time": "2026-11-23 10:18:12"}
+{"event": "train", "it": 2500, "level": 2, "det_loss": 0.002, "att_reward": 0.0007, "att_valid": 1.0, "att_evasion": 0.0007, "it_per_s": 0.88, "time": "2026-11-23 10:18:34"}
+{"event": "train", "it": 2520, "level": 2, "det_loss": 0.0034, "att_reward": 0.0363, "att_valid": 1.0, "att_evasion": 0.0363, "it_per_s": 0.85, "time": "2026-11-23 10:18:58"}
+{"event": "train", "it": 2540, "level": 2, "det_loss": 0.0073, "att_reward": 0.0014, "att_valid": 1.0, "att_evasion": 0.0014, "it_per_s": 0.87, "time": "2026-11-23 10:19:21"}
+{"event": "train", "it": 2560, "level": 2, "det_loss": 0.0039, "att_reward": 0.0004, "att_valid": 1.0, "att_evasion": 0.0004, "it_per_s": 0.86, "time": "2026-11-23 10:19:44"}
+{"event": "train", "it": 2580, "level": 2, "det_loss": 0.0006, "att_reward": 0.0001, "att_valid": 1.0, "att_evasion": 0.0001, "it_per_s": 0.78, "time": "2026-11-23 10:20:10"}
+{"event": "train", "it": 2600, "level": 2, "det_loss": 0.0239, "att_reward": 0.0005, "att_valid": 1.0, "att_evasion": 0.0005, "it_per_s": 0.81, "time": "2026-11-23 10:20:34"}
+{"event": "eval", "it": 2600, "level": 2, "tpr": 0.99, "fpr": 0.0067, "bal_acc": 0.9917, "auc": 0.9975, "node_f1": 0.9969, "node_prec": 0.9997, "node_rec": 0.9941, "live_attacker_detected": 1.0, "best": false, "time": "2026-11-23 10:20:36"}
+{"event": "train", "it": 2620, "level": 2, "det_loss": 0.1708, "att_reward": 0.0083, "att_valid": 1.0, "att_evasion": 0.0083, "it_per_s": 0.77, "time": "2026-11-23 10:21:00"}
+{"event": "train", "it": 2640, "level": 2, "det_loss": 0.0009, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.81, "time": "2026-11-23 10:21:25"}
+{"event": "train", "it": 2660, "level": 2, "det_loss": 0.0008, "att_reward": 0.0, "att_valid": 1.0, "att_evasion": 0.0, "it_per_s": 0.84, "time": "2026-11-23 10:21:49"}

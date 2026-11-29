@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.tmp
+runs/*/trainer.pid
+runs/*/stdout.log
+runs/smoke/

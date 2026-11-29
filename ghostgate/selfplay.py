@@ -1,0 +1,286 @@
+"""Never-ending self-play: an attacker learns to hide hardware trojans, a detector learns to find them.
+
+Honesty mechanisms (so "getting better" means something):
+  * A FIXED held-out benchmark per difficulty level, never trained on, scored every --eval-every iters.
+  * best.pt is only replaced when the held-out score improves.
+  * A league of frozen past attackers keeps the detector from forgetting old tricks (no cycling).
+  * When the detector aces a level (and the live attacker can't evade it), difficulty goes up
+    (bigger circuits, new benchmark), so there is always something left to learn.
+"""
+import argparse
+import json
+import math
+import os
+import random
+import signal
+import time
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from . import circuit as C
+from .models import Attacker, Detector
+
+EPS = 1e-3  # max trigger activation rate under random vectors (else trivially caught by functional test)
+
+
+# ------------------------------------------------------------------ helpers
+def level_cfg(level):
+    s = 1.5 ** level
+    return dict(gates=(int(30 * s), int(120 * s)), inputs=(8, int(min(32 * s, 256))))
+
+
+def clean_circuit(rng, level):
+    cfg = level_cfg(level)
+    return C.random_circuit(rng, int(rng.integers(*cfg["inputs"])), int(rng.integers(*cfg["gates"])))
+
+
+def graph(c, vals):
+    src, dst = c.edges()
+    return dict(x=torch.from_numpy(C.features(c, vals)), src=torch.from_numpy(src), dst=torch.from_numpy(dst),
+                y=torch.tensor(c.labels, dtype=torch.float32), troj=float(any(c.labels)))
+
+
+def collate(gs):
+    xs, ss, ds, ys, bs, off = [], [], [], [], [], 0
+    for i, g in enumerate(gs):
+        n = g["x"].size(0)
+        xs.append(g["x"]); ys.append(g["y"]); ss.append(g["src"] + off); ds.append(g["dst"] + off)
+        bs.append(torch.full((n,), i, dtype=torch.long))
+        off += n
+    return dict(x=torch.cat(xs), src=torch.cat(ss), dst=torch.cat(ds), y=torch.cat(ys), batch=torch.cat(bs),
+                troj=torch.tensor([g["troj"] for g in gs]), B=len(gs))
+
+
+def graph_max(node_vals, batch, B):
+    return torch.full((B,), -1e9).scatter_reduce(0, batch, node_vals, "amax")
+
+
+def attack(att, rng, level, greedy=False):
+    """One attacker rollout on a fresh clean circuit."""
+    c = clean_circuit(rng, level)
+    vals = C.simulate(c, rng=rng)
+    g = graph(c, vals)
+    fo = c.fanouts()
+    vmask = torch.from_numpy(C.victim_candidates(c, fo))
+
+    def allowed(v):
+        m = torch.ones(c.n, dtype=torch.bool)
+        m[list(C.fanout_cone(c, v, fo))] = False
+        return m
+
+    a, logp, ent = att.act(g["x"], g["src"], g["dst"], vmask, allowed, greedy=greedy)
+    if a is None:
+        return dict(logp=logp, ent=ent, g=None, rate=1.0)
+    tc, trig = C.insert_trojan(c, a["victim"], a["triggers"], a["trig_style"], a["payload_style"], vals.mean(1))
+    tv = C.simulate(tc, rng=rng)
+    return dict(logp=logp, ent=ent, g=graph(tc, tv), rate=float(tv[trig].mean()), action=a)
+
+
+def baseline_samples(rng, level, n_clean, n_rand, n_stealth):
+    out = []
+    for _ in range(n_clean):
+        c = clean_circuit(rng, level)
+        out.append(graph(c, C.simulate(c, rng=rng)))
+    for stealthy, n in ((False, n_rand), (True, n_stealth)):
+        while n > 0:
+            c = clean_circuit(rng, level)
+            r = C.random_trojan(rng, c, C.simulate(c, rng=rng), EPS, stealthy=stealthy)
+            if r:
+                out.append(graph(*r))
+                n -= 1
+    return out
+
+
+def make_benchmark(level, seed=12345, n=150):
+    rng = np.random.default_rng(seed + 1000 * level)
+    return baseline_samples(rng, level, n, n, n)
+
+
+def auc(scores, labels):
+    order = np.argsort(scores)
+    ranks = np.empty(len(scores)); ranks[order] = np.arange(1, len(scores) + 1)
+    pos = labels == 1
+    npos, nneg = pos.sum(), (~pos).sum()
+    return float((ranks[pos].sum() - npos * (npos + 1) / 2) / max(npos * nneg, 1))
+
+
+@torch.no_grad()
+def evaluate(det, gs, chunk=64):
+    det.eval()
+    gscore, glab, tp = [], [], np.zeros(3)  # tp, fp, fn (node level, trojan graphs only)
+    for i in range(0, len(gs), chunk):
+        b = collate(gs[i:i + chunk])
+        p = torch.sigmoid(det(b["x"], b["src"], b["dst"]))
+        gscore += graph_max(p, b["batch"], b["B"]).tolist()
+        glab += b["troj"].tolist()
+        on_troj = b["troj"][b["batch"]] == 1
+        pred, y = (p > 0.5) & on_troj, (b["y"] == 1)
+        tp += [(pred & y).sum(), (pred & ~y).sum(), (~pred & y & on_troj).sum()]
+    det.train()
+    s, l = np.array(gscore), np.array(glab)
+    rate = lambda a: float((a > 0.5).mean()) if a.size else float("nan")
+    tpr, fpr = rate(s[l == 1]), rate(s[l == 0])
+    prec, rec = tp[0] / max(tp[0] + tp[1], 1), tp[0] / max(tp[0] + tp[2], 1)
+    f1 = 2 * prec * rec / max(prec + rec, 1e-9)
+    return dict(tpr=tpr, fpr=fpr, bal_acc=(tpr + 1 - fpr) / 2, auc=auc(s, l), node_f1=float(f1),
+                node_prec=float(prec), node_rec=float(rec))
+
+
+def atomic_save(obj, path):
+    tmp = path + ".tmp"
+    torch.save(obj, tmp)
+    os.replace(tmp, path)
+
+
+# ------------------------------------------------------------------ main loop
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run-dir", default="runs/default")
+    ap.add_argument("--max-iters", type=int, default=0, help="0 = run forever")
+    ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 2) - 1))
+    ap.add_argument("--attack-batch", type=int, default=16)
+    ap.add_argument("--det-steps", type=int, default=2)
+    ap.add_argument("--hid", type=int, default=64)
+    ap.add_argument("--lr-det", type=float, default=1e-3)
+    ap.add_argument("--lr-att", type=float, default=3e-4)
+    ap.add_argument("--ent-coef", type=float, default=0.01)
+    ap.add_argument("--eval-every", type=int, default=200)
+    ap.add_argument("--league-every", type=int, default=500)
+    ap.add_argument("--league-size", type=int, default=12)
+    ap.add_argument("--levelup-patience", type=int, default=3, help="consecutive 'aced' evals before level-up")
+    ap.add_argument("--max-level", type=int, default=10)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args(argv)
+
+    torch.set_num_threads(args.threads)
+    os.makedirs(args.run_dir, exist_ok=True)
+    ck_latest, ck_best = os.path.join(args.run_dir, "latest.pt"), os.path.join(args.run_dir, "best.pt")
+    logf = open(os.path.join(args.run_dir, "log.jsonl"), "a", buffering=1)
+
+    def log(**kw):
+        kw["time"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        logf.write(json.dumps(kw) + "\n")
+        print(json.dumps(kw), flush=True)
+
+    det, att = Detector(C.NUM_FEATURES, args.hid, 6), Attacker(C.NUM_FEATURES, args.hid, 4)
+    opt_d = torch.optim.Adam(det.parameters(), lr=args.lr_det)
+    opt_a = torch.optim.Adam(att.parameters(), lr=args.lr_att)
+    st = dict(it=0, level=0, best={}, baseline=0.0, aced=0, league=[])
+    if os.path.exists(ck_latest):
+        ck = torch.load(ck_latest, weights_only=False)
+        det.load_state_dict(ck["det"]); att.load_state_dict(ck["att"])
+        opt_d.load_state_dict(ck["opt_d"]); opt_a.load_state_dict(ck["opt_a"])
+        st = ck["state"]
+        log(event="resumed", it=st["it"], level=st["level"])
+    rng = np.random.default_rng(args.seed + st["it"])
+    torch.manual_seed(args.seed + st["it"]); random.seed(args.seed + st["it"])
+    league_att = Attacker(C.NUM_FEATURES, args.hid, 4)
+    bench = make_benchmark(st["level"])
+
+    def checkpoint(path=ck_latest):
+        atomic_save(dict(det=det.state_dict(), att=att.state_dict(), opt_d=opt_d.state_dict(),
+                         opt_a=opt_a.state_dict(), state=st, args=vars(args)), path)
+
+    stop = {"flag": False}
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.update(flag=True))
+    log(event="start", level=st["level"], cfg=level_cfg(st["level"]), threads=args.threads)
+
+    t0 = time.time()
+    while not stop["flag"] and (args.max_iters == 0 or st["it"] < args.max_iters):
+        st["it"] += 1
+        lvl = st["level"]
+
+        # ---- 1. attacker plays against the current detector (REINFORCE)
+        ro = [attack(att, rng, lvl) for _ in range(args.attack_batch)]
+        valid = [r for r in ro if r["g"] is not None and r["rate"] <= EPS]
+        rewards = torch.full((len(ro),), -1.0)
+        if valid:
+            b = collate([r["g"] for r in valid])
+            with torch.no_grad():
+                p = torch.sigmoid(det(b["x"], b["src"], b["dst"]))
+            y = b["y"] == 1
+            pm = torch.zeros(b["B"]).index_add_(0, b["batch"][y], p[y]) / \
+                torch.zeros(b["B"]).index_add_(0, b["batch"][y], torch.ones(int(y.sum()))).clamp(min=1)
+            pmax = graph_max(torch.where(y, p, torch.zeros_like(p)), b["batch"], b["B"])
+            evade = 0.5 * (1 - pm) + 0.5 * (1 - pmax)
+        vi = 0
+        for i, r in enumerate(ro):
+            if r["g"] is None:
+                continue
+            if r["rate"] <= EPS:
+                rewards[i] = evade[vi]; vi += 1
+            else:  # trigger fires too often: graded penalty so it learns to pick rarer conditions
+                rewards[i] = -0.5 - 0.5 * min(1.0, math.log10(r["rate"] / EPS) / 3)
+        adv = (rewards - st["baseline"]) / (rewards.std() + 0.1)
+        st["baseline"] = 0.95 * st["baseline"] + 0.05 * float(rewards.mean())
+        logps = torch.stack([torch.as_tensor(r["logp"]) for r in ro])
+        ents = torch.stack([torch.as_tensor(r["ent"]) for r in ro])
+        loss_a = -(adv * logps).mean() - args.ent_coef * ents.mean()
+        opt_a.zero_grad(); loss_a.backward()
+        torch.nn.utils.clip_grad_norm_(att.parameters(), 1.0); opt_a.step()
+
+        # ---- 2. detector trains on: live attacker + league of past attackers + baselines + clean
+        data = [r["g"] for r in valid]
+        if st["league"]:
+            with torch.no_grad():
+                for _ in range(max(4, len(data) // 2)):
+                    league_att.load_state_dict(random.choice(st["league"]))
+                    r = attack(league_att, rng, lvl)
+                    if r["g"] is not None and r["rate"] <= EPS:
+                        data.append(r["g"])
+        n_troj = len(data)
+        data += baseline_samples(rng, lvl, n_clean=max(8, n_troj), n_rand=4, n_stealth=4)
+        for _ in range(args.det_steps):
+            b = collate(data)
+            logit = det(b["x"], b["src"], b["dst"])
+            pos = b["y"].sum().clamp(min=1)
+            pw = ((b["y"].numel() - pos) / pos).clamp(max=50.0)
+            loss_n = F.binary_cross_entropy_with_logits(logit, b["y"], pos_weight=pw)
+            loss_g = F.binary_cross_entropy_with_logits(graph_max(logit, b["batch"], b["B"]), b["troj"])
+            loss_d = loss_n + loss_g
+            opt_d.zero_grad(); loss_d.backward()
+            torch.nn.utils.clip_grad_norm_(det.parameters(), 1.0); opt_d.step()
+
+        if st["it"] % 20 == 0:
+            log(event="train", it=st["it"], level=lvl, det_loss=round(loss_d.item(), 4),
+                att_reward=round(float(rewards.mean()), 4), att_valid=len(valid) / len(ro),
+                att_evasion=round(float(evade.mean()), 4) if valid else None,
+                it_per_s=round(20 / (time.time() - t0), 2))
+            t0 = time.time()
+
+        if st["it"] % args.league_every == 0:
+            st["league"].append({k: v.clone() for k, v in att.state_dict().items()})
+            st["league"] = st["league"][-args.league_size:]
+
+        # ---- 3. honest scoreboard on the fixed held-out benchmark
+        if st["it"] % args.eval_every == 0:
+            m = evaluate(det, bench)
+            with torch.no_grad():  # can the *live* attacker (greedy) still fool it on fresh circuits?
+                live = [attack(att, rng, lvl, greedy=True) for _ in range(40)]
+                live = [r["g"] for r in live if r["g"] is not None and r["rate"] <= EPS]
+            m["live_attacker_detected"] = evaluate(det, live)["tpr"] if live else None
+            score = m["bal_acc"] + m["node_f1"]
+            key = str(lvl)
+            improved = score > st["best"].get(key, -1)
+            if improved:
+                st["best"][key] = score
+                checkpoint(ck_best)
+            log(event="eval", it=st["it"], level=lvl, **{k: (round(v, 4) if isinstance(v, float) else v)
+                                                       for k, v in m.items()}, best=improved)
+            aced = m["bal_acc"] >= 0.995 and m["node_f1"] >= 0.97 and (m["live_attacker_detected"] or 1) >= 0.99
+            st["aced"] = st["aced"] + 1 if aced else 0
+            if st["aced"] >= args.levelup_patience and lvl < args.max_level:
+                st["level"], st["aced"] = lvl + 1, 0
+                bench = make_benchmark(st["level"])
+                log(event="level_up", level=st["level"], cfg=level_cfg(st["level"]))
+            checkpoint()
+
+    checkpoint()
+    log(event="stopped", it=st["it"], level=st["level"])
+
+
+if __name__ == "__main__":
+    main()

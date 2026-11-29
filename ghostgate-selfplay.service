@@ -1,0 +1,18 @@
+# systemd user unit: survives logout and restarts on crash (training resumes from latest.pt).
+# Install:  cp ghostgate-selfplay.service ~/.config/systemd/user/ && \
+#           systemctl --user daemon-reload && systemctl --user enable --now ghostgate-selfplay
+#           loginctl enable-linger "$USER"   # keep running when logged out
+[Unit]
+Description=GhostGate self-play trojan attacker vs detector
+
+[Service]
+WorkingDirectory=%h/self-testing-model
+ExecStart=/usr/bin/env python3 -m ghostgate.selfplay --run-dir runs/default
+Restart=always
+RestartSec=30
+Nice=10
+KillSignal=SIGTERM
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target
