@@ -24,6 +24,24 @@ pip install -r requirements.txt
 To keep it running across reboots and logouts, use `ghostgate-selfplay.service` (instructions are inside the file).
 Foreground or one-off: `python3 -m ghostgate.selfplay --run-dir runs/x --max-iters 2000`. See `--help` for the other flags.
 
+## Auto-backup to GitHub (`--git-sync`)
+```bash
+python -m ghostgate.selfplay --run-dir runs/default --git-sync
+```
+* Every 30 minutes (`--sync-every-min`), and again when you stop with Ctrl+C, the trainer pushes `best.pt`, `latest.pt` and `log.jsonl` to the **`checkpoints`** branch of this repo.
+  * Each backup replaces the previous one (one commit, force-pushed), so the repo doesn't grow with every save.
+  * `main` is never touched.
+* **Resuming elsewhere.** On startup, `--git-sync` pulls the backup if it's further along than the local files. Any machine with a clone can pick up where the last one stopped.
+* **Safety.** A machine won't overwrite a backup that is further along than its own. Run **one** trainer at a time.
+* **Failures.** A failed push (no internet, expired login) is logged as `"git_sync", "ok": false` and training carries on. It retries at the next backup.
+* **Login.** Pushing uses your normal git login for this repo, the same one you'd use for `git push`.
+
+Check progress from anywhere without the PC:
+```bash
+git fetch origin checkpoints && git show FETCH_HEAD:runs/default/log.jsonl
+```
+Or browse the `checkpoints` branch on GitHub.
+
 ## Use the detector on a real netlist (ISCAS .bench; DFFs are cut into pseudo-I/O)
 ```bash
 python3 -m ghostgate.detect runs/default/best.pt design.bench --top 20

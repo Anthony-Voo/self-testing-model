@@ -20,6 +20,7 @@ import torch
 import torch.nn.functional as F
 
 from . import circuit as C
+from .gitsync import GitSync
 from .models import Attacker, Detector
 
 EPS = 1e-3  # max trigger activation rate under random vectors (else trivially caught by functional test)
@@ -152,6 +153,9 @@ def main(argv=None):
     ap.add_argument("--levelup-patience", type=int, default=3, help="consecutive 'aced' evals before level-up")
     ap.add_argument("--max-level", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--git-sync", action="store_true",
+                    help="back up checkpoints + log to the repo's `checkpoints` branch, and resume from it if it is newer")
+    ap.add_argument("--sync-every-min", type=float, default=30.0, help="minutes between automatic backups")
     args = ap.parse_args(argv)
 
     torch.set_num_threads(args.threads)
@@ -168,6 +172,15 @@ def main(argv=None):
     opt_d = torch.optim.Adam(det.parameters(), lr=args.lr_det)
     opt_a = torch.optim.Adam(att.parameters(), lr=args.lr_att)
     st = dict(it=0, level=0, best={}, baseline=0.0, aced=0, league=[])
+    sync = None
+    if args.git_sync:
+        sync = GitSync(args.run_dir, log, every_min=args.sync_every_min)
+        local_it = torch.load(ck_latest, weights_only=False)["state"]["it"] if os.path.exists(ck_latest) else -1
+        restored = sync.restore_if_newer(local_it)
+        if restored:
+            log(event="restored_from_github", it=restored["it"], level=restored["level"], from_host=restored.get("host"))
+        else:
+            log(event="git_sync_ready", local_it=local_it, branch=sync.branch, every_min=args.sync_every_min)
     if os.path.exists(ck_latest):
         ck = torch.load(ck_latest, weights_only=False)
         det.load_state_dict(ck["det"]); att.load_state_dict(ck["att"])
@@ -277,8 +290,14 @@ def main(argv=None):
                 bench = make_benchmark(st["level"])
                 log(event="level_up", level=st["level"], cfg=level_cfg(st["level"]))
             checkpoint()
+            if sync:
+                sync.maybe_push(st["it"], st["level"])
 
     checkpoint()
+    if sync:
+        log(event="final_backup_started", it=st["it"])
+        sync.maybe_push(st["it"], st["level"], force=True)
+        sync.wait()
     log(event="stopped", it=st["it"], level=st["level"])
 
 
