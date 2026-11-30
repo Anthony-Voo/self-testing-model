@@ -24,6 +24,7 @@ from .gitsync import GitSync
 from .models import Attacker, Detector
 
 EPS = 1e-3  # max trigger activation rate under random vectors (else trivially caught by functional test)
+BENCH_VERSION = 2  # v2 adds camouflaged trojans (absorbed payload, minimal footprint) to every level's exam
 
 
 # ------------------------------------------------------------------ helpers
@@ -74,20 +75,22 @@ def attack(att, rng, level, greedy=False):
     a, logp, ent = att.act(g["x"], g["src"], g["dst"], vmask, allowed, greedy=greedy)
     if a is None:
         return dict(logp=logp, ent=ent, g=None, rate=1.0)
-    tc, trig = C.insert_trojan(c, a["victim"], a["triggers"], a["trig_style"], a["payload_style"], vals.mean(1))
+    tc, trig, active = C.insert_trojan(c, a["victim"], a["triggers"], a["trig_style"], a["payload_style"],
+                                       vals.mean(1))
     tv = C.simulate(tc, rng=rng)
-    return dict(logp=logp, ent=ent, g=graph(tc, tv), rate=float(tv[trig].mean()), action=a)
+    return dict(logp=logp, ent=ent, g=graph(tc, tv), rate=float((tv[trig] == active).mean()), action=a)
 
 
-def baseline_samples(rng, level, n_clean, n_rand, n_stealth):
+def baseline_samples(rng, level, n_clean, n_rand, n_stealth, n_camo=0):
     out = []
     for _ in range(n_clean):
         c = clean_circuit(rng, level)
         out.append(graph(c, C.simulate(c, rng=rng)))
-    for stealthy, n in ((False, n_rand), (True, n_stealth)):
+    for kind, n in (("random", n_rand), ("stealthy", n_stealth), ("camo", n_camo)):
         while n > 0:
             c = clean_circuit(rng, level)
-            r = C.random_trojan(rng, c, C.simulate(c, rng=rng), EPS, stealthy=stealthy)
+            r = C.random_trojan(rng, c, C.simulate(c, rng=rng), EPS, stealthy=kind == "stealthy",
+                                camo=kind == "camo")
             if r:
                 out.append(graph(*r))
                 n -= 1
@@ -95,8 +98,11 @@ def baseline_samples(rng, level, n_clean, n_rand, n_stealth):
 
 
 def make_benchmark(level, seed=12345, n=150):
+    """Fixed exam: n clean + n random + n stealthy (v1 part, unchanged) + n camouflaged trojans (v2)."""
     rng = np.random.default_rng(seed + 1000 * level)
-    return baseline_samples(rng, level, n, n, n)
+    bench = baseline_samples(rng, level, n, n, n)
+    rng2 = np.random.default_rng(seed + 1000 * level + 7)
+    return bench + baseline_samples(rng2, level, 0, 0, 0, n_camo=n)
 
 
 def auc(scores, labels):
@@ -143,7 +149,11 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--attack-batch", type=int, default=16)
     ap.add_argument("--det-steps", type=int, default=2)
-    ap.add_argument("--hid", type=int, default=64)
+    ap.add_argument("--hid", type=int, default=64, help="detector width")
+    ap.add_argument("--att-hid", type=int, default=128, help="attacker width")
+    ap.add_argument("--att-layers", type=int, default=6, help="attacker message-passing layers")
+    ap.add_argument("--reward-temp", type=float, default=4.0,
+                    help="attacker reward = sigmoid(-detector logit / temp): graded even when the detector is confident")
     ap.add_argument("--lr-det", type=float, default=1e-3)
     ap.add_argument("--lr-att", type=float, default=3e-4)
     ap.add_argument("--ent-coef", type=float, default=0.01)
@@ -168,7 +178,7 @@ def main(argv=None):
         logf.write(json.dumps(kw) + "\n")
         print(json.dumps(kw), flush=True)
 
-    det, att = Detector(C.NUM_FEATURES, args.hid, 6), Attacker(C.NUM_FEATURES, args.hid, 4)
+    det, att = Detector(C.NUM_FEATURES, args.hid, 6), Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
     opt_d = torch.optim.Adam(det.parameters(), lr=args.lr_det)
     opt_a = torch.optim.Adam(att.parameters(), lr=args.lr_att)
     st = dict(it=0, level=0, best={}, baseline=0.0, aced=0, league=[])
@@ -183,13 +193,28 @@ def main(argv=None):
             log(event="git_sync_ready", local_it=local_it, branch=sync.branch, every_min=args.sync_every_min)
     if os.path.exists(ck_latest):
         ck = torch.load(ck_latest, weights_only=False)
-        det.load_state_dict(ck["det"]); att.load_state_dict(ck["att"])
-        opt_d.load_state_dict(ck["opt_d"]); opt_a.load_state_dict(ck["opt_a"])
+        det.load_state_dict(ck["det"]); opt_d.load_state_dict(ck["opt_d"])
         st = ck["state"]
+        try:
+            att.load_state_dict(ck["att"]); opt_a.load_state_dict(ck["opt_a"])
+        except (RuntimeError, ValueError, KeyError):
+            # attacker architecture changed (stronger attacker): keep the trained detector, start a new
+            # attacker from scratch; the old league is incompatible, so drop it
+            st["league"], st["baseline"] = [], 0.0
+            log(event="attacker_reset", reason="new attacker architecture", att_hid=args.att_hid,
+                att_layers=args.att_layers)
         log(event="resumed", it=st["it"], level=st["level"])
+    if st.get("bench_version") != BENCH_VERSION:
+        # harder exam: old best scores are not comparable, so best.pt restarts its record
+        if st["it"]:
+            if os.path.exists(ck_best):  # keep the best model under the old exam
+                import shutil
+                shutil.copyfile(ck_best, os.path.join(args.run_dir, f"best_v{st.get('bench_version', 1)}.pt"))
+            log(event="benchmark_upgraded", version=BENCH_VERSION, old_best=st["best"])
+        st["bench_version"], st["best"], st["aced"] = BENCH_VERSION, {}, 0
     rng = np.random.default_rng(args.seed + st["it"])
     torch.manual_seed(args.seed + st["it"]); random.seed(args.seed + st["it"])
-    league_att = Attacker(C.NUM_FEATURES, args.hid, 4)
+    league_att = Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
     bench = make_benchmark(st["level"])
 
     def checkpoint(path=ck_latest):
@@ -213,12 +238,13 @@ def main(argv=None):
         if valid:
             b = collate([r["g"] for r in valid])
             with torch.no_grad():
-                p = torch.sigmoid(det(b["x"], b["src"], b["dst"]))
+                logit = det(b["x"], b["src"], b["dst"])
             y = b["y"] == 1
-            pm = torch.zeros(b["B"]).index_add_(0, b["batch"][y], p[y]) / \
-                torch.zeros(b["B"]).index_add_(0, b["batch"][y], torch.ones(int(y.sum()))).clamp(min=1)
-            pmax = graph_max(torch.where(y, p, torch.zeros_like(p)), b["batch"], b["B"])
-            evade = 0.5 * (1 - pm) + 0.5 * (1 - pmax)
+            # How exposed is the trojan? Its most suspicious gate's logit, relative to the most
+            # suspicious *innocent* gate (what the defender would have to flag first).
+            zt = graph_max(torch.where(y, logit, torch.full_like(logit, -1e9)), b["batch"], b["B"])
+            zc = graph_max(torch.where(~y, logit, torch.full_like(logit, -1e9)), b["batch"], b["B"])
+            evade = 0.5 * torch.sigmoid(-zt / args.reward_temp) + 0.5 * torch.sigmoid((zc - zt) / args.reward_temp)
         vi = 0
         for i, r in enumerate(ro):
             if r["g"] is None:
@@ -245,7 +271,7 @@ def main(argv=None):
                     if r["g"] is not None and r["rate"] <= EPS:
                         data.append(r["g"])
         n_troj = len(data)
-        data += baseline_samples(rng, lvl, n_clean=max(8, n_troj), n_rand=4, n_stealth=4)
+        data += baseline_samples(rng, lvl, n_clean=max(8, n_troj), n_rand=4, n_stealth=4, n_camo=4)
         for _ in range(args.det_steps):
             b = collate(data)
             logit = det(b["x"], b["src"], b["dst"])
@@ -261,6 +287,7 @@ def main(argv=None):
             log(event="train", it=st["it"], level=lvl, det_loss=round(loss_d.item(), 4),
                 att_reward=round(float(rewards.mean()), 4), att_valid=len(valid) / len(ro),
                 att_evasion=round(float(evade.mean()), 4) if valid else None,
+                att_caught=round(float((zt > 0).float().mean()), 3) if valid else None,
                 it_per_s=round(20 / (time.time() - t0), 2))
             t0 = time.time()
 

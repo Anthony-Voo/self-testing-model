@@ -4,13 +4,17 @@ Two neural networks train against each other on gate-level netlists, with no end
 
 | Network | Job | Learns by |
 |---|---|---|
-| **Attacker** (GNN policy) | picks a victim net, 2–8 rare trigger nets, a trigger-logic style (4) and a payload style (4), then inserts a trojan | REINFORCE; reward = how badly the detector misses it |
+| **Attacker** (6-layer, 128-wide GNN policy) | picks a victim net, 2–8 rare trigger nets, a trigger-logic style (4) and a payload style (5, including *absorbed* payloads hidden inside an existing gate), then inserts a trojan | REINFORCE; graded reward = how unsuspicious its trojan gates look compared with the innocent gates |
 | **Detector** (6-layer bidirectional GNN) | scores every gate: "is this trojan logic?" | supervised BCE on node and circuit labels |
 
 The rules keep the game honest:
 * **Stealth constraint.** A trojan whose trigger fires on more than 0.1 % of random vectors is rejected (functional testing would catch it), and the attacker is penalised.
 * **League.** Frozen snapshots of past attackers keep training the detector, so it can't forget old tricks while chasing new ones.
-* **Fixed held-out benchmark.** Each level has a benchmark that is never trained on: clean circuits, random trojans and "stealthy" trojans built from many moderately rare nets. `best.pt` is only replaced when the benchmark score improves.
+* **Fixed held-out benchmark (v2).** Each level has a benchmark that is never trained on. It has 150 each of:
+  * clean circuits,
+  * random trojans,
+  * "stealthy" trojans built from many moderately rare nets,
+  * "camouflaged" trojans: 1–2 new gates, with the payload absorbed into an existing gate. `best.pt` is only replaced when the benchmark score improves.
 * **Curriculum.** When the detector aces the level 3 evaluations in a row (balanced acc ≥ 99.5 %, node F1 ≥ 0.97, and the live attacker caught ≥ 99 % of the time), circuits grow 1.5× and a new, harder benchmark is generated. This goes up to level 10 (~2 000–7 000 gates).
 
 ## Run
@@ -46,6 +50,19 @@ Or browse the `checkpoints` branch on GitHub.
 ```bash
 python3 -m ghostgate.detect runs/default/best.pt design.bench --top 20
 ```
+
+## Stronger attacker (v2)
+The original attacker stopped learning at level 8. The detector was so confident that every trojan scored about 0, so the attacker got no signal about which tricks came closest. v2 changes four things:
+* **Graded reward.** The reward is `sigmoid(-logit/T)`, using the detector's raw logits for the trojan gates compared with the most suspicious innocent gate. "Caught with 99.99 % confidence" and "caught with 60 %" now score differently.
+* **Absorbed payloads (payload style 4).** Instead of adding a new XOR/OR/AND gate, the trigger becomes an extra input of an existing gate that reads the victim net. For AND and NAND gates, the trigger's last gate is inverted for free. The trojan can be as small as **one new gate plus one modified gate**.
+* **No odd gates.** Trigger gates are capped at 3 inputs, like every ordinary gate in the design. The 4-input gates used before were a giveaway.
+* **Bigger network.** 6 layers × 128 instead of 4 × 64. Set with `--att-hid` and `--att-layers`.
+
+**Resuming an old run** keeps the trained detector and starts the new attacker from scratch. The old league is dropped, because it's incompatible.
+
+The exam switches to v2, so detector scores will drop at first: v2 is harder. Best-score tracking restarts, and the previous best model is kept as `best_v1.pt`.
+
+Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 
 ## Files
 * `ghostgate/circuit.py`: netlist generator, bit-vector simulator, node features, trojan insertion, .bench I/O

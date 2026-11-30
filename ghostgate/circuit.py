@@ -12,7 +12,7 @@ TYPE_NAMES = ["INPUT", "BUFF", "NOT", "AND", "OR", "NAND", "NOR", "XOR", "XNOR"]
 NUM_TYPES = len(TYPE_NAMES)
 NUM_FEATURES = NUM_TYPES + 8
 N_TRIG_STYLES = 4     # AND chain | NOR pairs + AND tree | NAND/NOT chain | wide AND gates
-N_PAYLOAD_STYLES = 4  # XOR flip | OR force-1 | AND-NOT force-0 | XNOR(v, ~t) flip
+N_PAYLOAD_STYLES = 5  # XOR flip | OR force-1 | AND-NOT force-0 | XNOR(v, ~t) flip | absorbed into existing gate
 N_VECTORS = 4096
 
 _GATE_P = {BUF: 0.02, NOT: 0.12, AND: 0.20, OR: 0.20, NAND: 0.16, NOR: 0.14, XOR: 0.10, XNOR: 0.06}
@@ -94,14 +94,15 @@ def random_circuit(rng, n_inputs, n_gates, n_outputs=None):
     return c
 
 
-def simulate(c, n_vectors=N_VECTORS, rng=None):
-    """Random-vector logic simulation. Returns bool array (n_nodes, n_vectors)."""
+def simulate(c, n_vectors=N_VECTORS, rng=None, inputs=None):
+    """Random-vector logic simulation. Returns bool array (n_nodes, n_vectors).
+    `inputs`: optional dict {node index: bool array} fixing primary-input values."""
     rng = rng if rng is not None else np.random.default_rng()
     vals = np.zeros((c.n, n_vectors), dtype=bool)
     for u in c.topo_order():
         t, fi = c.types[u], c.fanins[u]
         if t == PI or not fi:
-            vals[u] = rng.random(n_vectors) < 0.5
+            vals[u] = inputs[u] if inputs is not None and u in inputs else rng.random(n_vectors) < 0.5
             continue
         ins = vals[list(fi)]
         if t in (BUF, NOT):
@@ -166,8 +167,12 @@ def victim_candidates(c, fo=None):
     return np.array([c.types[i] != PI and (len(fo[i]) > 0 or i in outs) for i in range(c.n)])
 
 
+_NEGATE = {AND: NAND, NAND: AND, OR: NOR, NOR: OR, XOR: XNOR, XNOR: XOR, BUF: NOT, NOT: BUF}
+
+
 def insert_trojan(c, victim, triggers, trig_style, payload_style, p1):
-    """Insert a rare-trigger trojan. Returns (new circuit, trigger node index)."""
+    """Insert a rare-trigger trojan.
+    Returns (new circuit, trigger node, value the trigger node takes when the trojan fires)."""
     types, fanins, labels = list(c.types), list(c.fanins), list(c.labels)
     n0 = c.n
 
@@ -202,12 +207,36 @@ def insert_trojan(c, victim, triggers, trig_style, payload_style, p1):
         acc = lit(*pairs[0])
         for t, r in pairs[1:]:
             acc = add(NOT, [add(NAND, [acc, lit(t, r)])])
-    else:                    # wide AND gates (<=4 inputs each)
+    else:                    # wide AND gates (<=3 inputs each, like ordinary gates in the design)
         ls = [lit(t, r) for t, r in pairs]
         while len(ls) > 1:
-            ls = [add(AND, ls[i:i + 4]) if len(ls[i:i + 4]) > 1 else ls[i] for i in range(0, len(ls), 4)]
+            ls = [add(AND, ls[i:i + 3]) if len(ls[i:i + 3]) > 1 else ls[i] for i in range(0, len(ls), 3)]
         acc = ls[0]
-    trig = acc
+    trig, active = acc, 1
+
+    if payload_style == 4:
+        # Absorbed payload: no new payload gate. Corrupt one existing consumer of the victim by
+        # giving it one more input (it stays a <=3-input gate, like the rest of the design).
+        consumers = [g for g in range(n0) if victim in fanins[g] and len(fanins[g]) < 3]
+        if consumers:
+            g = consumers[0]
+            t = types[g]
+            if t in (AND, NAND):  # needs the complement of the trigger: flip the trigger's last gate for free
+                if types[trig] == NOT and trig == len(types) - 1:
+                    inner = fanins[trig][0]
+                    types.pop(); fanins.pop(); labels.pop()
+                    trig = inner
+                else:
+                    types[trig] = _NEGATE[types[trig]]
+                active = 0
+            elif t == BUF:
+                types[g] = OR
+            elif t == NOT:
+                types[g] = NOR
+            fanins[g] = fanins[g] + (trig,)
+            labels[g] = 1
+            return Circuit(types, fanins, list(c.outputs), labels), trig, active
+        payload_style = 0  # no consumer can absorb it: fall back to an XOR payload
 
     if payload_style == 0:
         pay = add(XOR, [victim, trig])
@@ -222,11 +251,13 @@ def insert_trojan(c, victim, triggers, trig_style, payload_style, p1):
         if victim in fanins[g]:
             fanins[g] = tuple(pay if s == victim else s for s in fanins[g])
     outputs = [pay if o == victim else o for o in c.outputs]
-    return Circuit(types, fanins, outputs, labels), trig
+    return Circuit(types, fanins, outputs, labels), trig, active
 
 
-def random_trojan(rng, c, vals, eps, stealthy=False, tries=20):
-    """Baseline (non-learned) trojan inserter. Returns (circuit, vals) or None."""
+def random_trojan(rng, c, vals, eps, stealthy=False, tries=20, camo=False):
+    """Baseline (non-learned) trojan inserter. Returns (circuit, vals) or None.
+    stealthy: many moderately-rare trigger nets. camo: few very rare nets, <=3-input gates,
+    payload absorbed into an existing gate (smallest possible footprint)."""
     p1 = vals.mean(1)
     rare = np.minimum(p1, 1 - p1)
     fo = c.fanouts()
@@ -235,6 +266,18 @@ def random_trojan(rng, c, vals, eps, stealthy=False, tries=20):
         v = int(rng.choice(victims))
         cone = fanout_cone(c, v, fo)
         allowed = np.array([i for i in range(c.n) if i not in cone])
+        if camo:
+            ok = allowed[p1[allowed] < 0.5]  # rare value 1 -> no inverters needed
+            k = int(rng.integers(2, 6))
+            if len(ok) < k:
+                continue
+            pool = ok[np.argsort(p1[ok])][: 4 * k]
+            trig = rng.choice(pool, size=k, replace=False)
+            tc, t, act = insert_trojan(c, v, [int(i) for i in trig], 3, 4, p1)
+            tv = simulate(tc, rng=rng)
+            if (tv[t] == act).mean() <= eps:
+                return tc, tv
+            continue
         if stealthy:  # many moderately-rare nets: no single net looks suspicious
             k = int(rng.integers(5, 9))
             if len(allowed) < k:
@@ -247,10 +290,10 @@ def random_trojan(rng, c, vals, eps, stealthy=False, tries=20):
                 continue
             w = 0.55 - rare[allowed]
             trig = rng.choice(allowed, size=k, replace=False, p=w / w.sum())
-        tc, t = insert_trojan(c, v, [int(i) for i in trig], int(rng.integers(N_TRIG_STYLES)),
-                              int(rng.integers(N_PAYLOAD_STYLES)), p1)
+        tc, t, act = insert_trojan(c, v, [int(i) for i in trig], int(rng.integers(N_TRIG_STYLES)),
+                                   int(rng.integers(4)), p1)  # classic payloads only (keeps old benchmark mix)
         tv = simulate(tc, rng=rng)
-        if tv[t].mean() <= eps:
+        if (tv[t] == act).mean() <= eps:
             return tc, tv
     return None
 
