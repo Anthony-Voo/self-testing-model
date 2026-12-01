@@ -64,11 +64,32 @@ The exam switches to v2, so detector scores will drop at first: v2 is harder. Be
 
 Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 
+## GNN vs. CNN vs. RNN
+This repo is also the shared `ghostgate` package: circuits, trojans, attacker, exams, training loop and backup. The CNN and RNN detectors live in their own repos and install it as a dependency:
+```bash
+pip install git+https://github.com/Anthony-Voo/self-testing-model
+```
+They plug in through `ghostgate.selfplay.main(make_detector=...)`, so all three train in the same game and sit the same exams. Only the network differs:
+
+| Detector | Reads the chip as | Context per gate |
+|---|---|---|
+| GNN (this repo) | a graph of gates and wires | 6 hops of wiring |
+| CNN | a sequence of gates in logic-depth order, plus 1-hop wiring summary | about ±60 neighbouring gates |
+| RNN | the same sequence, read like a sentence | the whole circuit, forwards and backwards |
+
+Compare trained checkpoints head-to-head, split by area: false alarms, random, stealthy and camouflaged trojans, each run's own attacker, and speed:
+```bash
+python -m ghostgate.compare --level 4 gnn=runs/default/best.pt cnn=PATH/best.pt rnn=PATH/best.pt --attackers gnn=runs/default/latest.pt
+```
+`python -m ghostgate.detect` also works with any of the three checkpoints.
+
 ## Files
 * `ghostgate/circuit.py`: netlist generator, bit-vector simulator, node features, trojan insertion, .bench I/O
 * `ghostgate/models.py`: GNN, Detector, Attacker
 * `ghostgate/selfplay.py`: the never-ending loop, evaluation, curriculum, checkpoints (`log.jsonl` holds every metric)
-* `ghostgate/detect.py`: scanner CLI
+* `ghostgate/detect.py`: scanner CLI (any detector type)
+* `ghostgate/compare.py`: head-to-head comparison of detectors
+* `ghostgate/sequence.py`: shared input pipeline for sequence models (CNN, RNN)
 
 ## Limits (read before trusting the numbers)
 * "Flawless" is only measured against this generator's circuits and trojan families. Real designs (TrustHub, ISCAS-85/89, your target) will differ. Fine-tune and evaluate on them before relying on it.

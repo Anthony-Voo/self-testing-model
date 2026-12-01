@@ -97,6 +97,17 @@ def baseline_samples(rng, level, n_clean, n_rand, n_stealth, n_camo=0):
     return out
 
 
+def benchmark_kinds(n=150):
+    """Label of each make_benchmark() entry, in order."""
+    return ["clean"] * n + ["random"] * n + ["stealthy"] * n + ["camo"] * n
+
+
+def detector_spec(det):
+    """How to rebuild a detector from a checkpoint (used by ghostgate.compare)."""
+    cls = type(det)
+    return {"class": f"{cls.__module__}:{cls.__name__}", "config": dict(getattr(det, "config", {}))}
+
+
 def make_benchmark(level, seed=12345, n=150):
     """Fixed exam: n clean + n random + n stealthy (v1 part, unchanged) + n camouflaged trojans (v2)."""
     rng = np.random.default_rng(seed + 1000 * level)
@@ -119,7 +130,7 @@ def evaluate(det, gs, chunk=64):
     gscore, glab, tp = [], [], np.zeros(3)  # tp, fp, fn (node level, trojan graphs only)
     for i in range(0, len(gs), chunk):
         b = collate(gs[i:i + chunk])
-        p = torch.sigmoid(det(b["x"], b["src"], b["dst"]))
+        p = torch.sigmoid(det(b["x"], b["src"], b["dst"], b["batch"]))
         gscore += graph_max(p, b["batch"], b["B"]).tolist()
         glab += b["troj"].tolist()
         on_troj = b["troj"][b["batch"]] == 1
@@ -142,9 +153,12 @@ def atomic_save(obj, path):
 
 
 # ------------------------------------------------------------------ main loop
-def main(argv=None):
+def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/default"):
+    """make_detector(args) -> nn.Module with forward(x, src, dst, batch) returning per-node logits.
+    Defaults to the GNN detector. Other repos (CNN, RNN) plug their own model in here so every
+    detector trains in the same self-play game and is scored on the same exams."""
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run-dir", default="runs/default")
+    ap.add_argument("--run-dir", default=default_run_dir)
     ap.add_argument("--max-iters", type=int, default=0, help="0 = run forever")
     ap.add_argument("--threads", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     ap.add_argument("--attack-batch", type=int, default=16)
@@ -166,6 +180,8 @@ def main(argv=None):
     ap.add_argument("--git-sync", action="store_true",
                     help="back up checkpoints + log to the repo's `checkpoints` branch, and resume from it if it is newer")
     ap.add_argument("--sync-every-min", type=float, default=30.0, help="minutes between automatic backups")
+    if add_args:
+        add_args(ap)
     args = ap.parse_args(argv)
 
     torch.set_num_threads(args.threads)
@@ -178,7 +194,8 @@ def main(argv=None):
         logf.write(json.dumps(kw) + "\n")
         print(json.dumps(kw), flush=True)
 
-    det, att = Detector(C.NUM_FEATURES, args.hid, 6), Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
+    det = make_detector(args) if make_detector else Detector(C.NUM_FEATURES, args.hid, 6)
+    att = Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
     opt_d = torch.optim.Adam(det.parameters(), lr=args.lr_det)
     opt_a = torch.optim.Adam(att.parameters(), lr=args.lr_att)
     st = dict(it=0, level=0, best={}, baseline=0.0, aced=0, league=[])
@@ -218,13 +235,15 @@ def main(argv=None):
     bench = make_benchmark(st["level"])
 
     def checkpoint(path=ck_latest):
-        atomic_save(dict(det=det.state_dict(), att=att.state_dict(), opt_d=opt_d.state_dict(),
+        atomic_save(dict(det=det.state_dict(), det_spec=detector_spec(det), att=att.state_dict(),
+                         opt_d=opt_d.state_dict(),
                          opt_a=opt_a.state_dict(), state=st, args=vars(args)), path)
 
     stop = {"flag": False}
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.update(flag=True))
-    log(event="start", level=st["level"], cfg=level_cfg(st["level"]), threads=args.threads)
+    log(event="start", level=st["level"], cfg=level_cfg(st["level"]), threads=args.threads,
+        detector=detector_spec(det)["class"], detector_params=sum(p.numel() for p in det.parameters()))
 
     t0 = time.time()
     while not stop["flag"] and (args.max_iters == 0 or st["it"] < args.max_iters):
@@ -238,7 +257,7 @@ def main(argv=None):
         if valid:
             b = collate([r["g"] for r in valid])
             with torch.no_grad():
-                logit = det(b["x"], b["src"], b["dst"])
+                logit = det(b["x"], b["src"], b["dst"], b["batch"])
             y = b["y"] == 1
             # How exposed is the trojan? Its most suspicious gate's logit, relative to the most
             # suspicious *innocent* gate (what the defender would have to flag first).
@@ -274,7 +293,7 @@ def main(argv=None):
         data += baseline_samples(rng, lvl, n_clean=max(8, n_troj), n_rand=4, n_stealth=4, n_camo=4)
         for _ in range(args.det_steps):
             b = collate(data)
-            logit = det(b["x"], b["src"], b["dst"])
+            logit = det(b["x"], b["src"], b["dst"], b["batch"])
             pos = b["y"].sum().clamp(min=1)
             pw = ((b["y"].numel() - pos) / pos).clamp(max=50.0)
             loss_n = F.binary_cross_entropy_with_logits(logit, b["y"], pos_weight=pw)

@@ -34,13 +34,16 @@ class GNN(nn.Module):
 
 
 class Detector(nn.Module):
+    """GNN detector: message passing over the netlist graph."""
+
     def __init__(self, in_dim, hid=64, layers=6):
         super().__init__()
+        self.config = dict(in_dim=in_dim, hid=hid, layers=layers)
         self.enc = GNN(in_dim, hid, layers)
         self.head = mlp(hid, 1)
 
-    def forward(self, x, src, dst):
-        """Per-node trojan logits."""
+    def forward(self, x, src, dst, batch=None):
+        """Per-node trojan logits. (`batch` is unused: the graph structure already separates circuits.)"""
         return self.head(self.enc(x, src, dst)).squeeze(-1)
 
 
