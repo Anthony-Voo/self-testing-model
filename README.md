@@ -65,7 +65,7 @@ The exam switches to v2, so detector scores will drop at first: v2 is harder. Be
 Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 
 ## GNN vs. CNN vs. RNN
-This repo is also the shared `ghostgate` package: circuits, trojans, attacker, exams, training loop and backup. The CNN and RNN detectors live in their own repos and install it as a dependency:
+This repo is also the shared `ghostgate` package: circuits, trojans, attacker, exams, training loop and backup. The CNN and RNN detectors live in their own repos, [CNN-model](https://github.com/Anthony-Voo/CNN-model) and [RNN-model](https://github.com/Anthony-Voo/RNN-model), and install it as a dependency:
 ```bash
 pip install git+https://github.com/Anthony-Voo/self-testing-model
 ```
