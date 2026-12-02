@@ -31,6 +31,7 @@ def load_detector(path):
     det = getattr(importlib.import_module(mod), name)(**spec["config"])
     det.load_state_dict(ck["det"])
     det.eval()
+    det.threshold = float(ck.get("threshold", 0.0))  # calibrated logit cutoff (0.0 = plain 0.5 probability)
     return det, ck
 
 
@@ -49,7 +50,7 @@ def score(det, gs, chunk=32):
     t0, gmax, tp = time.time(), [], np.zeros(3)
     for i in range(0, len(gs), chunk):
         b = collate(gs[i:i + chunk])
-        p = torch.sigmoid(det(b["x"], b["src"], b["dst"], b["batch"]))
+        p = torch.sigmoid(det(b["x"], b["src"], b["dst"], b["batch"]) - getattr(det, "threshold", 0.0))
         gmax += graph_max(p, b["batch"], b["B"]).tolist()
         on = b["troj"][b["batch"]] == 1
         pred, y = (p > 0.5) & on, b["y"] == 1
@@ -80,7 +81,7 @@ def main(argv=None):
         name, path = spec.split("=", 1)
         dets[name], ck = load_detector(path)
         print(f"{name:>8}: {type(dets[name]).__name__}, {sum(p.numel() for p in dets[name].parameters()):,} params, "
-              f"trained to iteration {ck['state']['it']}, level {ck['state']['level']}")
+              f"trained to iteration {ck['state']['it']}, level {ck['state']['level']}, cutoff logit {dets[name].threshold:+.2f}")
 
     print(f"building level-{a.level} exam ...", flush=True)
     bench, kinds = make_benchmark(a.level), np.array(benchmark_kinds())

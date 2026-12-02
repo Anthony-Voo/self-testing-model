@@ -28,7 +28,7 @@ from .gitsync import GitSync
 from .models import Attacker, Detector
 
 EPS = 1e-3  # max trigger activation rate under random vectors (else trivially caught by functional test)
-BENCH_VERSION = 3  # v2: + camouflaged trojans. v3: + trojans from frozen snapshots of this run's trained attacker
+BENCH_VERSION = 4  # v2: + camouflaged trojans. v3: + frozen-attacker trojans. v4: calibrated decision cutoff
 EXAM_ATTACKERS = 3  # frozen attacker snapshots in the exam
 EXAM_PER_ATTACKER = 50
 
@@ -122,7 +122,7 @@ def make_benchmark(level, seed=12345, n=150):
     return bench + baseline_samples(rng2, level, 0, 0, 0, n_camo=n)
 
 
-def exam_attacker_part(level, snapshots, att_hid, att_layers, seed=4242):
+def exam_attacker_part(level, snapshots, att_hid, att_layers, seed=4242, per=EXAM_PER_ATTACKER):
     """Exam trojans made by frozen attacker snapshots. Deterministic for given weights, so the exam
     is identical after a restart. Makes 'best' mean 'also hard to fool', not just 'good at baselines'."""
     if not snapshots:
@@ -135,7 +135,7 @@ def exam_attacker_part(level, snapshots, att_hid, att_layers, seed=4242):
         torch.manual_seed(seed + 1000 * level + j)
         made, tries = 0, 0
         with torch.no_grad():
-            while made < EXAM_PER_ATTACKER and tries < 4 * EXAM_PER_ATTACKER:
+            while made < per and tries < 4 * per:
                 tries += 1
                 r = attack(att, rng, level)
                 if r["g"] is not None and r["rate"] <= EPS:
@@ -153,12 +153,44 @@ def auc(scores, labels):
 
 
 @torch.no_grad()
-def evaluate(det, gs, chunk=64):
+def calibration_set(level, snapshots, att_hid, att_layers, seed=99991):
+    """Practice circuits for choosing the decision cutoff: same mix as the exam, different seeds,
+    never the exam itself (choosing the cutoff on the exam would be grading your own homework)."""
+    rng = np.random.default_rng(seed + 1000 * level)
+    return (baseline_samples(rng, level, 150, 40, 40, 40)
+            + exam_attacker_part(level, snapshots, att_hid, att_layers, seed=seed + 17, per=25))
+
+
+@torch.no_grad()
+def calibrate(det, gs, chunk=64):
+    """Logit cutoff that maximises balanced accuracy (catch rate vs. false alarms) on gs."""
+    det.eval()
+    z, lab = [], []
+    for i in range(0, len(gs), chunk):
+        b = collate(gs[i:i + chunk])
+        z += graph_max(det(b["x"], b["src"], b["dst"], b["batch"]), b["batch"], b["B"]).tolist()
+        lab += b["troj"].tolist()
+    det.train()
+    z, lab = np.array(z), np.array(lab)
+    pos, neg = np.sort(z[lab == 1]), np.sort(z[lab == 0])
+    if not len(pos) or not len(neg):
+        return 0.0
+    u = np.unique(z)
+    cands = np.concatenate([[u[0] - 1.0], (u[:-1] + u[1:]) / 2, [u[-1] + 1.0]])
+    tpr = 1 - np.searchsorted(pos, cands, side="right") / len(pos)
+    fpr = 1 - np.searchsorted(neg, cands, side="right") / len(neg)
+    bal = (tpr + 1 - fpr) / 2
+    best = np.flatnonzero(bal >= bal.max() - 1e-12)
+    return float(np.median(cands[best]))  # middle of the best range: most margin both ways
+
+
+def evaluate(det, gs, chunk=64, thr=0.0):
+    """Exam metrics; a circuit / gate is flagged when its logit exceeds `thr` (the calibrated cutoff)."""
     det.eval()
     gscore, glab, tp = [], [], np.zeros(3)  # tp, fp, fn (node level, trojan graphs only)
     for i in range(0, len(gs), chunk):
         b = collate(gs[i:i + chunk])
-        p = torch.sigmoid(det(b["x"], b["src"], b["dst"], b["batch"]))
+        p = torch.sigmoid(det(b["x"], b["src"], b["dst"], b["batch"]) - thr)
         gscore += graph_max(p, b["batch"], b["B"]).tolist()
         glab += b["troj"].tolist()
         on_troj = b["troj"][b["batch"]] == 1
@@ -268,14 +300,16 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     def build_exam(level):
         base = make_benchmark(level)
         extra = exam_attacker_part(level, st.get("exam_att", []), args.att_hid, args.att_layers)
-        return base + extra, extra
+        calib = calibration_set(level, st.get("exam_att", []), args.att_hid, args.att_layers)
+        return base + extra, extra, calib
 
-    bench, bench_att = build_exam(st["level"])
+    bench, bench_att, calib = build_exam(st["level"])
 
     def checkpoint(path=ck_latest):
         atomic_save(dict(det=det.state_dict(), det_spec=detector_spec(det), att=att.state_dict(),
                          opt_d=opt_d.state_dict(),
-                         opt_a=opt_a.state_dict(), state=st, args=vars(args)), path)
+                         opt_a=opt_a.state_dict(), state=st, args=vars(args),
+                         threshold=st.get("thr", 0.0)), path)
 
     stop = {"flag": False}
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -345,7 +379,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             log(event="train", it=st["it"], level=lvl, det_loss=round(loss_d.item(), 4),
                 att_reward=round(float(rewards.mean()), 4), att_valid=len(valid) / len(ro),
                 att_evasion=round(float(evade.mean()), 4) if valid else None,
-                att_caught=round(float((zt > 0).float().mean()), 3) if valid else None,
+                att_caught=round(float((zt > st.get("thr", 0.0)).float().mean()), 3) if valid else None,
                 it_per_s=round(20 / (time.time() - t0), 2))
             t0 = time.time()
 
@@ -354,19 +388,21 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             st["league"] = st["league"][-args.league_size:]
             if not st.get("exam_att"):  # fresh run: first trained attacker joins the exam (exam changes once)
                 st["exam_att"] = [st["league"][-1]]
-                bench, bench_att = build_exam(lvl)
+                bench, bench_att, calib = build_exam(lvl)
                 st["best"].pop(str(lvl), None)
                 st["recent"] = []
                 log(event="exam_updated", reason="first attacker snapshot frozen into the exam", level=lvl)
 
         # ---- 3. honest scoreboard on the fixed held-out benchmark
         if st["it"] % args.eval_every == 0:
-            m = evaluate(det, bench)
+            st["thr"] = calibrate(det, calib)  # re-tune the cutoff on practice circuits, then sit the exam
+            m = evaluate(det, bench, thr=st["thr"])
+            m["cutoff_logit"] = st["thr"]
             with torch.no_grad():  # can the *live* attacker (greedy) still fool it on fresh circuits?
                 live = [attack(att, rng, lvl, greedy=True) for _ in range(40)]
                 live = [r["g"] for r in live if r["g"] is not None and r["rate"] <= EPS]
-            m["live_attacker_detected"] = evaluate(det, live)["tpr"] if live else None
-            m["exam_attacker_caught"] = evaluate(det, bench_att)["tpr"] if bench_att else None
+            m["live_attacker_detected"] = evaluate(det, live, thr=st["thr"])["tpr"] if live else None
+            m["exam_attacker_caught"] = evaluate(det, bench_att, thr=st["thr"])["tpr"] if bench_att else None
             score = m["bal_acc"] + m["node_f1"]
             key = str(lvl)
             improved = score > st["best"].get(key, -1)
@@ -384,7 +420,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             if ready and lvl < args.max_level:
                 st["level"], st["recent"] = lvl + 1, []
                 st["exam_att"] = st["league"][-EXAM_ATTACKERS:]  # freshest attackers join the new level's exam
-                bench, bench_att = build_exam(st["level"])
+                bench, bench_att, calib = build_exam(st["level"])
                 log(event="level_up", level=st["level"], cfg=level_cfg(st["level"]),
                     from_mean=dict(bal_acc=round(mean[0], 4), node_f1=round(mean[1], 4), live=round(mean[2], 4)))
             checkpoint()

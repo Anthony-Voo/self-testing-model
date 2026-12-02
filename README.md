@@ -17,6 +17,10 @@ The rules keep the game honest:
   * "camouflaged" trojans: 1–2 new gates, with the payload absorbed into an existing gate.
 
   It also has 50 trojans from each of up to 3 **frozen snapshots of the run's own trained attacker**, taken when the level starts. These are regenerated identically after a restart. `best.pt` is only replaced when the score on this whole exam improves, so "best" also means hard to fool.
+* **Calibrated cutoff (exam v4).** Before every exam, the detector's decision cutoff is re-tuned on a separate set of *practice* circuits (same mix as the exam, different seeds, never the exam itself). The cutoff maximises catch rate minus false-alarm rate.
+  * It's saved in each checkpoint as `threshold` (a logit) and used by `compare` and `detect`.
+  * Their reported scores are shifted by it, so 0.5 is always the decision line.
+  * Exam logs include `cutoff_logit`.
 * **Balanced training.** Every detector batch has as many clean circuits as trojaned ones, so flagging everything is never the safe bet. This keeps false alarms down.
 * **Curriculum.** The detector levels up when the **average of its last 3 exams** reaches all three bars:
   * balanced accuracy ≥ 98.5 %,
@@ -68,7 +72,7 @@ The original attacker stopped learning at level 8. The detector was so confident
 
 **Resuming an old run** keeps the trained detector and starts the new attacker from scratch. The old league is dropped, because it's incompatible.
 
-Each exam upgrade (v2 adds camouflaged trojans, v3 adds frozen-attacker trojans) makes scores drop at first, because the new exam is harder. Best-score tracking restarts, and the previous best model is kept as `best_v1.pt` / `best_v2.pt`.
+Each exam upgrade (v2 adds camouflaged trojans, v3 adds frozen-attacker trojans, v4 uses the calibrated cutoff) makes scores drop at first, because the new exam is harder. Best-score tracking restarts, and the previous best model is kept as `best_v1.pt`, `best_v2.pt`, `best_v3.pt`.
 
 Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 

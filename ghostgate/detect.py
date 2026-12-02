@@ -23,8 +23,9 @@ def main(argv=None):
     vals = C.simulate(c, rng=np.random.default_rng(0))
     src, dst = c.edges()
     with torch.no_grad():
+        # scores are shifted by the model's calibrated cutoff, so 0.5 is always the decision line
         p = torch.sigmoid(det(torch.from_numpy(C.features(c, vals)), torch.from_numpy(src),
-                              torch.from_numpy(dst))).numpy()
+                              torch.from_numpy(dst)) - det.threshold).numpy()
     verdict = "TROJAN SUSPECTED" if p.max() > a.threshold else "no trojan detected"
     print(f"{a.bench}: {c.n} nodes, max score {p.max():.4f} -> {verdict}")
     nm = c.names or [f"n{i}" for i in range(c.n)]
