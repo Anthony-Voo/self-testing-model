@@ -10,12 +10,20 @@ Two neural networks train against each other on gate-level netlists, with no end
 The rules keep the game honest:
 * **Stealth constraint.** A trojan whose trigger fires on more than 0.1 % of random vectors is rejected (functional testing would catch it), and the attacker is penalised.
 * **League.** Frozen snapshots of past attackers keep training the detector, so it can't forget old tricks while chasing new ones.
-* **Fixed held-out benchmark (v2).** Each level has a benchmark that is never trained on. It has 150 each of:
+* **Fixed held-out benchmark (v3).** Each level has a benchmark that is never trained on. It has 150 each of:
   * clean circuits,
   * random trojans,
   * "stealthy" trojans built from many moderately rare nets,
-  * "camouflaged" trojans: 1–2 new gates, with the payload absorbed into an existing gate. `best.pt` is only replaced when the benchmark score improves.
-* **Curriculum.** When the detector aces the level 3 evaluations in a row (balanced acc ≥ 99.5 %, node F1 ≥ 0.97, and the live attacker caught ≥ 99 % of the time), circuits grow 1.5× and a new, harder benchmark is generated. This goes up to level 10 (~2 000–7 000 gates).
+  * "camouflaged" trojans: 1–2 new gates, with the payload absorbed into an existing gate.
+
+  It also has 50 trojans from each of up to 3 **frozen snapshots of the run's own trained attacker**, taken when the level starts. These are regenerated identically after a restart. `best.pt` is only replaced when the score on this whole exam improves, so "best" also means hard to fool.
+* **Balanced training.** Every detector batch has as many clean circuits as trojaned ones, so flagging everything is never the safe bet. This keeps false alarms down.
+* **Curriculum.** The detector levels up when the **average of its last 3 exams** reaches all three bars:
+  * balanced accuracy ≥ 98.5 %,
+  * trojan-gate F1 ≥ 0.97,
+  * live attacker caught ≥ 95 % of the time.
+
+  Then circuits grow 1.5× and a new, harder exam is generated. This goes up to level 10 (~2 000–7 000 gates). Using an average means one unlucky exam neither blocks nor triggers a level-up. Tune with `--levelup-bal-acc`, `--levelup-f1`, `--levelup-live` and `--levelup-patience`.
 
 ## Run
 ```bash
@@ -60,7 +68,7 @@ The original attacker stopped learning at level 8. The detector was so confident
 
 **Resuming an old run** keeps the trained detector and starts the new attacker from scratch. The old league is dropped, because it's incompatible.
 
-The exam switches to v2, so detector scores will drop at first: v2 is harder. Best-score tracking restarts, and the previous best model is kept as `best_v1.pt`.
+Each exam upgrade (v2 adds camouflaged trojans, v3 adds frozen-attacker trojans) makes scores drop at first, because the new exam is harder. Best-score tracking restarts, and the previous best model is kept as `best_v1.pt` / `best_v2.pt`.
 
 Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 

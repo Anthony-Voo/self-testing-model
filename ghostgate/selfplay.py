@@ -4,8 +4,12 @@ Honesty mechanisms (so "getting better" means something):
   * A FIXED held-out benchmark per difficulty level, never trained on, scored every --eval-every iters.
   * best.pt is only replaced when the held-out score improves.
   * A league of frozen past attackers keeps the detector from forgetting old tricks (no cycling).
-  * When the detector aces a level (and the live attacker can't evade it), difficulty goes up
-    (bigger circuits, new benchmark), so there is always something left to learn.
+  * The exam also contains trojans from frozen snapshots of this run's own trained attacker, so
+    "best" means hard to fool, not just good at the hand-made baseline trojans.
+  * Clean and trojaned circuits are balanced in every training batch, so flagging everything
+    is never the safe bet (keeps false alarms down).
+  * When the AVERAGE of the last few exams clears the bar (and the live attacker is caught), difficulty
+    goes up (bigger circuits, new exam), so there is always something left to learn.
 """
 import argparse
 import json
@@ -24,7 +28,9 @@ from .gitsync import GitSync
 from .models import Attacker, Detector
 
 EPS = 1e-3  # max trigger activation rate under random vectors (else trivially caught by functional test)
-BENCH_VERSION = 2  # v2 adds camouflaged trojans (absorbed payload, minimal footprint) to every level's exam
+BENCH_VERSION = 3  # v2: + camouflaged trojans. v3: + trojans from frozen snapshots of this run's trained attacker
+EXAM_ATTACKERS = 3  # frozen attacker snapshots in the exam
+EXAM_PER_ATTACKER = 50
 
 
 # ------------------------------------------------------------------ helpers
@@ -116,6 +122,28 @@ def make_benchmark(level, seed=12345, n=150):
     return bench + baseline_samples(rng2, level, 0, 0, 0, n_camo=n)
 
 
+def exam_attacker_part(level, snapshots, att_hid, att_layers, seed=4242):
+    """Exam trojans made by frozen attacker snapshots. Deterministic for given weights, so the exam
+    is identical after a restart. Makes 'best' mean 'also hard to fool', not just 'good at baselines'."""
+    if not snapshots:
+        return []
+    att = Attacker(C.NUM_FEATURES, att_hid, att_layers)
+    out = []
+    for j, sd in enumerate(snapshots):
+        att.load_state_dict(sd)
+        rng = np.random.default_rng(seed + 1000 * level + j)
+        torch.manual_seed(seed + 1000 * level + j)
+        made, tries = 0, 0
+        with torch.no_grad():
+            while made < EXAM_PER_ATTACKER and tries < 4 * EXAM_PER_ATTACKER:
+                tries += 1
+                r = attack(att, rng, level)
+                if r["g"] is not None and r["rate"] <= EPS:
+                    out.append(r["g"])
+                    made += 1
+    return out
+
+
 def auc(scores, labels):
     order = np.argsort(scores)
     ranks = np.empty(len(scores)); ranks[order] = np.arange(1, len(scores) + 1)
@@ -174,7 +202,10 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     ap.add_argument("--eval-every", type=int, default=200)
     ap.add_argument("--league-every", type=int, default=500)
     ap.add_argument("--league-size", type=int, default=12)
-    ap.add_argument("--levelup-patience", type=int, default=3, help="consecutive 'aced' evals before level-up")
+    ap.add_argument("--levelup-patience", type=int, default=3, help="number of recent evals averaged for level-up")
+    ap.add_argument("--levelup-bal-acc", type=float, default=0.985, help="level up when mean balanced accuracy >= this")
+    ap.add_argument("--levelup-f1", type=float, default=0.97, help="... and mean trojan-gate F1 >= this")
+    ap.add_argument("--levelup-live", type=float, default=0.95, help="... and the live attacker is caught this often")
     ap.add_argument("--max-level", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--git-sync", action="store_true",
@@ -229,10 +260,17 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                 shutil.copyfile(ck_best, os.path.join(args.run_dir, f"best_v{st.get('bench_version', 1)}.pt"))
             log(event="benchmark_upgraded", version=BENCH_VERSION, old_best=st["best"])
         st["bench_version"], st["best"], st["aced"] = BENCH_VERSION, {}, 0
+        st["exam_att"] = [sd for sd in st["league"][-EXAM_ATTACKERS:]]
+    st.setdefault("recent", [])
     rng = np.random.default_rng(args.seed + st["it"])
     torch.manual_seed(args.seed + st["it"]); random.seed(args.seed + st["it"])
     league_att = Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
-    bench = make_benchmark(st["level"])
+    def build_exam(level):
+        base = make_benchmark(level)
+        extra = exam_attacker_part(level, st.get("exam_att", []), args.att_hid, args.att_layers)
+        return base + extra, extra
+
+    bench, bench_att = build_exam(st["level"])
 
     def checkpoint(path=ck_latest):
         atomic_save(dict(det=det.state_dict(), det_spec=detector_spec(det), att=att.state_dict(),
@@ -289,8 +327,9 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                     r = attack(league_att, rng, lvl)
                     if r["g"] is not None and r["rate"] <= EPS:
                         data.append(r["g"])
-        n_troj = len(data)
-        data += baseline_samples(rng, lvl, n_clean=max(8, n_troj), n_rand=4, n_stealth=4, n_camo=4)
+        n_troj = len(data) + 12  # + 4 random, 4 stealthy, 4 camouflaged baseline trojans below
+        # as many clean circuits as trojaned ones: otherwise "flag everything" is rewarded (false alarms)
+        data += baseline_samples(rng, lvl, n_clean=n_troj, n_rand=4, n_stealth=4, n_camo=4)
         for _ in range(args.det_steps):
             b = collate(data)
             logit = det(b["x"], b["src"], b["dst"], b["batch"])
@@ -313,6 +352,12 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
         if st["it"] % args.league_every == 0:
             st["league"].append({k: v.clone() for k, v in att.state_dict().items()})
             st["league"] = st["league"][-args.league_size:]
+            if not st.get("exam_att"):  # fresh run: first trained attacker joins the exam (exam changes once)
+                st["exam_att"] = [st["league"][-1]]
+                bench, bench_att = build_exam(lvl)
+                st["best"].pop(str(lvl), None)
+                st["recent"] = []
+                log(event="exam_updated", reason="first attacker snapshot frozen into the exam", level=lvl)
 
         # ---- 3. honest scoreboard on the fixed held-out benchmark
         if st["it"] % args.eval_every == 0:
@@ -321,6 +366,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                 live = [attack(att, rng, lvl, greedy=True) for _ in range(40)]
                 live = [r["g"] for r in live if r["g"] is not None and r["rate"] <= EPS]
             m["live_attacker_detected"] = evaluate(det, live)["tpr"] if live else None
+            m["exam_attacker_caught"] = evaluate(det, bench_att)["tpr"] if bench_att else None
             score = m["bal_acc"] + m["node_f1"]
             key = str(lvl)
             improved = score > st["best"].get(key, -1)
@@ -329,12 +375,18 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                 checkpoint(ck_best)
             log(event="eval", it=st["it"], level=lvl, **{k: (round(v, 4) if isinstance(v, float) else v)
                                                        for k, v in m.items()}, best=improved)
-            aced = m["bal_acc"] >= 0.995 and m["node_f1"] >= 0.97 and (m["live_attacker_detected"] or 1) >= 0.99
-            st["aced"] = st["aced"] + 1 if aced else 0
-            if st["aced"] >= args.levelup_patience and lvl < args.max_level:
-                st["level"], st["aced"] = lvl + 1, 0
-                bench = make_benchmark(st["level"])
-                log(event="level_up", level=st["level"], cfg=level_cfg(st["level"]))
+            # level up on the AVERAGE of the last few exams (one noisy exam neither blocks nor triggers it)
+            live_rate = m["live_attacker_detected"] if m["live_attacker_detected"] is not None else 1.0
+            st["recent"] = (st["recent"] + [(m["bal_acc"], m["node_f1"], live_rate)])[-args.levelup_patience:]
+            mean = [float(np.mean(col)) for col in zip(*st["recent"])]
+            ready = (len(st["recent"]) == args.levelup_patience and mean[0] >= args.levelup_bal_acc
+                     and mean[1] >= args.levelup_f1 and mean[2] >= args.levelup_live)
+            if ready and lvl < args.max_level:
+                st["level"], st["recent"] = lvl + 1, []
+                st["exam_att"] = st["league"][-EXAM_ATTACKERS:]  # freshest attackers join the new level's exam
+                bench, bench_att = build_exam(st["level"])
+                log(event="level_up", level=st["level"], cfg=level_cfg(st["level"]),
+                    from_mean=dict(bal_acc=round(mean[0], 4), node_f1=round(mean[1], 4), live=round(mean[2], 4)))
             checkpoint()
             if sync:
                 sync.maybe_push(st["it"], st["level"])
