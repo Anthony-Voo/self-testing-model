@@ -9,7 +9,11 @@ Two neural networks train against each other on gate-level netlists, with no end
 
 The rules keep the game honest:
 * **Stealth constraint.** A trojan whose trigger fires on more than 0.1 % of random vectors is rejected (functional testing would catch it), and the attacker is penalised.
-* **League.** Frozen snapshots of past attackers keep training the detector, so it can't forget old tricks while chasing new ones.
+* **League.** Frozen snapshots of past attackers keep training the detector:
+  * the 8 newest,
+  * plus 8 older ones sampled across the **whole run** (reservoir sampling).
+
+  A league of only the newest snapshots let detectors forget older tricks. It also caused cycling, where a detector caught 100% of its current attacker but only 61% of an earlier one. Snapshots are stored in half precision, which keeps checkpoints well under GitHub's 100 MB file limit.
 * **Fixed held-out benchmark (v3).** Each level has a benchmark that is never trained on. It has 150 each of:
   * clean circuits,
   * random trojans,
@@ -27,7 +31,9 @@ The rules keep the game honest:
   * trojan-gate F1 ≥ 0.97,
   * live attacker caught ≥ 95 % of the time.
 
-  Then circuits grow 1.5× and a new, harder exam is generated. This goes up to level 10 (~2 000–7 000 gates). Using an average means one unlucky exam neither blocks nor triggers a level-up. Tune with `--levelup-bal-acc`, `--levelup-f1`, `--levelup-live` and `--levelup-patience`.
+  Then circuits grow 1.5× and a new, harder exam is generated. This goes up to level 10 (~2 000–7 000 gates). Using an average means one unlucky exam neither blocks nor triggers a level-up.
+
+  **Plateau rule.** A detector also moves up if its best exam score hasn't improved for 40 exams (`--plateau-evals`) and its recent average balanced accuracy is at least 90 % (`--plateau-min-bal-acc`). The `level_up` log says which rule fired (`reason`). Tune with `--levelup-bal-acc`, `--levelup-f1`, `--levelup-live` and `--levelup-patience`.
 
 ## Run
 ```bash

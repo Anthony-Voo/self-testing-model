@@ -206,6 +206,29 @@ def evaluate(det, gs, chunk=64, thr=0.0):
                 node_prec=float(prec), node_rec=float(rec))
 
 
+def compact(sd):
+    """Half-precision copy of an attacker snapshot (keeps checkpoints under GitHub's 100 MB file limit;
+    load_state_dict casts back to full precision)."""
+    return {k: (v.detach().clone().half() if v.is_floating_point() else v.detach().clone()) for k, v in sd.items()}
+
+
+def league_add(st, sd, n_recent, n_history):
+    """League = the n_recent newest attacker snapshots + n_history older ones sampled uniformly from the
+    whole run (reservoir sampling). Old tricks stay in training, so the detector doesn't forget them."""
+    rec, hist = st["league_recent"], st["league_hist"]
+    rec.append(sd)
+    if len(rec) > n_recent:
+        old = rec.pop(0)
+        st["league_evicted"] += 1
+        if len(hist) < n_history:
+            hist.append(old)
+        else:
+            j = random.randrange(st["league_evicted"])
+            if j < n_history:
+                hist[j] = old
+    st["league"] = hist + rec  # newest last
+
+
 def atomic_save(obj, path):
     tmp = path + ".tmp"
     torch.save(obj, tmp)
@@ -233,8 +256,14 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     ap.add_argument("--ent-coef", type=float, default=0.01)
     ap.add_argument("--eval-every", type=int, default=200)
     ap.add_argument("--league-every", type=int, default=500)
-    ap.add_argument("--league-size", type=int, default=12)
+    ap.add_argument("--league-recent", type=int, default=8, help="newest attacker snapshots kept for training")
+    ap.add_argument("--league-history", type=int, default=8,
+                    help="older snapshots kept, sampled from the whole run (prevents forgetting)")
     ap.add_argument("--levelup-patience", type=int, default=3, help="number of recent evals averaged for level-up")
+    ap.add_argument("--plateau-evals", type=int, default=40,
+                    help="also level up when the best score hasn't improved for this many evals ...")
+    ap.add_argument("--plateau-min-bal-acc", type=float, default=0.90,
+                    help="... provided the recent average balanced accuracy is at least this")
     ap.add_argument("--levelup-bal-acc", type=float, default=0.985, help="level up when mean balanced accuracy >= this")
     ap.add_argument("--levelup-f1", type=float, default=0.97, help="... and mean trojan-gate F1 >= this")
     ap.add_argument("--levelup-live", type=float, default=0.95, help="... and the live attacker is caught this often")
@@ -261,7 +290,8 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     att = Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
     opt_d = torch.optim.Adam(det.parameters(), lr=args.lr_det)
     opt_a = torch.optim.Adam(att.parameters(), lr=args.lr_att)
-    st = dict(it=0, level=0, best={}, baseline=0.0, aced=0, league=[])
+    st = dict(it=0, level=0, best={}, baseline=0.0, aced=0, league=[], league_recent=[], league_hist=[],
+              league_evicted=0)
     sync = None
     if args.git_sync:
         sync = GitSync(args.run_dir, log, every_min=args.sync_every_min)
@@ -281,9 +311,22 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             # attacker architecture changed (stronger attacker): keep the trained detector, start a new
             # attacker from scratch; the old league is incompatible, so drop it
             st["league"], st["baseline"] = [], 0.0
+            st["league_recent"], st["league_hist"], st["league_evicted"] = [], [], 0
             log(event="attacker_reset", reason="new attacker architecture", att_hid=args.att_hid,
                 att_layers=args.att_layers)
         log(event="resumed", it=st["it"], level=st["level"])
+    if "league_recent" not in st:  # older checkpoints: one flat list of the newest snapshots
+        old = st.get("league", [])
+        st["league_recent"] = old[-args.league_recent:]
+        st["league_hist"] = old[:-args.league_recent][-args.league_history:] if len(old) > args.league_recent else []
+        st["league_evicted"] = len(st["league_hist"])
+    memo = {}  # shrink stored snapshots to half precision, keeping shared ones shared
+    half = lambda sd: memo.setdefault(id(sd), compact(sd))
+    st["league_recent"] = [half(x) for x in st["league_recent"]]
+    st["league_hist"] = [half(x) for x in st["league_hist"]]
+    st["exam_att"] = [half(x) for x in st.get("exam_att", [])]
+    st["league"] = st["league_hist"] + st["league_recent"]
+    st.setdefault("since_best", 0)
     if st.get("bench_version") != BENCH_VERSION:
         # harder exam: old best scores are not comparable, so best.pt restarts its record
         if st["it"]:
@@ -356,7 +399,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
         data = [r["g"] for r in valid]
         if st["league"]:
             with torch.no_grad():
-                for _ in range(max(4, len(data) // 2)):
+                for _ in range(max(6, 3 * len(data) // 4)):
                     league_att.load_state_dict(random.choice(st["league"]))
                     r = attack(league_att, rng, lvl)
                     if r["g"] is not None and r["rate"] <= EPS:
@@ -384,8 +427,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             t0 = time.time()
 
         if st["it"] % args.league_every == 0:
-            st["league"].append({k: v.clone() for k, v in att.state_dict().items()})
-            st["league"] = st["league"][-args.league_size:]
+            league_add(st, compact(att.state_dict()), args.league_recent, args.league_history)
             if not st.get("exam_att"):  # fresh run: first trained attacker joins the exam (exam changes once)
                 st["exam_att"] = [st["league"][-1]]
                 bench, bench_att, calib = build_exam(lvl)
@@ -409,6 +451,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             if improved:
                 st["best"][key] = score
                 checkpoint(ck_best)
+            st["since_best"] = 0 if improved else st["since_best"] + 1
             log(event="eval", it=st["it"], level=lvl, **{k: (round(v, 4) if isinstance(v, float) else v)
                                                        for k, v in m.items()}, best=improved)
             # level up on the AVERAGE of the last few exams (one noisy exam neither blocks nor triggers it)
@@ -417,11 +460,15 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             mean = [float(np.mean(col)) for col in zip(*st["recent"])]
             ready = (len(st["recent"]) == args.levelup_patience and mean[0] >= args.levelup_bal_acc
                      and mean[1] >= args.levelup_f1 and mean[2] >= args.levelup_live)
-            if ready and lvl < args.max_level:
-                st["level"], st["recent"] = lvl + 1, []
+            # plateau rule: stopped improving here and already decent -> move on rather than stall forever
+            plateau = (not ready and st["since_best"] >= args.plateau_evals
+                       and len(st["recent"]) == args.levelup_patience and mean[0] >= args.plateau_min_bal_acc)
+            if (ready or plateau) and lvl < args.max_level:
+                st["level"], st["recent"], st["since_best"] = lvl + 1, [], 0
                 st["exam_att"] = st["league"][-EXAM_ATTACKERS:]  # freshest attackers join the new level's exam
                 bench, bench_att, calib = build_exam(st["level"])
                 log(event="level_up", level=st["level"], cfg=level_cfg(st["level"]),
+                    reason="passed" if ready else f"plateau ({args.plateau_evals} evals without improvement)",
                     from_mean=dict(bal_acc=round(mean[0], 4), node_f1=round(mean[1], 4), live=round(mean[2], 4)))
             checkpoint()
             if sync:
