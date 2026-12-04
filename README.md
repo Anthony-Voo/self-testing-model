@@ -27,11 +27,13 @@ The rules keep the game honest:
   * Exam logs include `cutoff_logit`.
 * **Balanced training.** Every detector batch has as many clean circuits as trojaned ones, so flagging everything is never the safe bet. This keeps false alarms down.
 * **Curriculum.** The detector levels up when the **average of its last 3 exams** reaches all three bars:
-  * balanced accuracy ≥ 98.5 %,
+  * balanced accuracy ≥ 97.5 %,
   * trojan-gate F1 ≥ 0.97,
   * live attacker caught ≥ 95 % of the time.
 
   Then circuits grow 1.5× and a new, harder exam is generated. This goes up to level 10 (~2 000–7 000 gates). Using an average means one unlucky exam neither blocks nor triggers a level-up.
+
+  **Moving a run to another level.** `--reset-level N` moves a run to level N, keeping its trained models. It applies once, so it's safe to leave in the start command. For example, a model stuck on a hard level can rejoin the others lower down.
 
   **Plateau rule.** A detector also moves up if its best exam score hasn't improved for 40 exams (`--plateau-evals`) and its recent average balanced accuracy is at least 90 % (`--plateau-min-bal-acc`). The `level_up` log says which rule fired (`reason`). Tune with `--levelup-bal-acc`, `--levelup-f1`, `--levelup-live` and `--levelup-patience`.
 

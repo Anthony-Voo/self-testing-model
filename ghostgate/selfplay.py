@@ -264,10 +264,12 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                     help="also level up when the best score hasn't improved for this many evals ...")
     ap.add_argument("--plateau-min-bal-acc", type=float, default=0.90,
                     help="... provided the recent average balanced accuracy is at least this")
-    ap.add_argument("--levelup-bal-acc", type=float, default=0.985, help="level up when mean balanced accuracy >= this")
+    ap.add_argument("--levelup-bal-acc", type=float, default=0.975, help="level up when mean balanced accuracy >= this")
     ap.add_argument("--levelup-f1", type=float, default=0.97, help="... and mean trojan-gate F1 >= this")
     ap.add_argument("--levelup-live", type=float, default=0.95, help="... and the live attacker is caught this often")
     ap.add_argument("--max-level", type=int, default=10)
+    ap.add_argument("--reset-level", type=int, default=None,
+                    help="move this run to level N, keeping its trained models (applied once: safe to leave in the command)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--git-sync", action="store_true",
                     help="back up checkpoints + log to the repo's `checkpoints` branch, and resume from it if it is newer")
@@ -337,6 +339,12 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
         st["bench_version"], st["best"], st["aced"] = BENCH_VERSION, {}, 0
         st["exam_att"] = [sd for sd in st["league"][-EXAM_ATTACKERS:]]
     st.setdefault("recent", [])
+    if args.reset_level is not None and st.get("reset_applied") != args.reset_level:
+        old = st["level"]
+        st["level"], st["recent"], st["since_best"] = args.reset_level, [], 0
+        st["exam_att"] = st["league"][-EXAM_ATTACKERS:]  # current attackers sit this level's exam
+        st["reset_applied"] = args.reset_level
+        log(event="level_reset", from_level=old, to_level=args.reset_level, it=st["it"])
     rng = np.random.default_rng(args.seed + st["it"])
     torch.manual_seed(args.seed + st["it"]); random.seed(args.seed + st["it"])
     league_att = Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
