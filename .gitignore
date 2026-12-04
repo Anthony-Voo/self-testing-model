@@ -5,3 +5,4 @@ runs/*/trainer.pid
 runs/*/stdout.log
 runs/smoke/
 *.egg-info/
+runs/*/.sync_head

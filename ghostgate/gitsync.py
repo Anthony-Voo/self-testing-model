@@ -8,14 +8,21 @@ continues wherever it last stopped.
 
 Safety: a machine will not overwrite the branch if another machine has pushed a state that
 is further along. Run only one trainer at a time per run directory.
+
+Speed: checking the backup never downloads the checkpoints. `git ls-remote` gives the branch's
+commit id; if it is the one this folder last pushed or restored (remembered in .sync_head), there is
+nothing to check. Otherwise only the tiny state.json is read (from raw.githubusercontent.com, by
+commit id, so never stale). The ~100 MB checkpoint files are downloaded only to actually restore.
 """
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 import uuid
 
 FILES = ("best.pt", "latest.pt", "log.jsonl")
@@ -28,6 +35,8 @@ class GitSync:
         self.root = self._git("rev-parse", "--show-toplevel", cwd=run_dir).decode().strip()
         self.rel = os.path.relpath(os.path.abspath(run_dir), self.root).replace(os.sep, "/")
         self.run_id = uuid.uuid4().hex[:8]
+        self._head_file = os.path.join(run_dir, ".sync_head")
+        self._known = open(self._head_file).read().strip() if os.path.exists(self._head_file) else None
         self._last = 0.0
         self._last_it = None
         self._thread = None
@@ -39,8 +48,40 @@ class GitSync:
             raise RuntimeError(f"git {args[0]} failed: {r.stderr.decode(errors='replace').strip()[:300]}")
         return r.stdout
 
+    def _remember(self, sha):
+        self._known = sha
+        with open(self._head_file, "w") as f:
+            f.write(sha)
+
+    def _remote_sha(self):
+        out = self._git("ls-remote", self.remote, f"refs/heads/{self.branch}").decode().split()
+        return out[0] if out else None
+
+    def _raw_state(self, sha):
+        """state.json of commit `sha`, read over HTTPS without downloading checkpoints (public GitHub repos)."""
+        url = self._git("remote", "get-url", self.remote).decode().strip()
+        m = re.match(r"(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:)([^/]+)/(.+?)(?:\.git)?/?$", url)
+        if not m:
+            return None
+        raw = f"https://raw.githubusercontent.com/{m[1]}/{m[2]}/{sha}/{self.rel}/state.json"
+        try:
+            with urllib.request.urlopen(raw, timeout=30) as r:
+                return json.loads(r.read())
+        except Exception:
+            return None
+
+    def _remote_state(self):
+        """(commit id, state) of the backup branch. state is None if there is no backup and "mine" if the
+        backup is the one this folder last pushed or restored. Cheap: no checkpoint download."""
+        sha = self._remote_sha()
+        if sha is None:
+            return None, None
+        if sha == self._known:
+            return sha, "mine"
+        return sha, self._raw_state(sha) or self._fetch_state()  # private repo etc.: slow fallback
+
     def _fetch_state(self):
-        """Fetch the backup branch; return its state.json dict, or None if there is no backup yet."""
+        """Fetch the backup branch (downloads checkpoints); return its state.json dict, or None."""
         try:
             self._git("fetch", "-q", "--depth=1", self.remote, self.branch)
             return json.loads(self._git("show", f"FETCH_HEAD:{self.rel}/state.json"))
@@ -49,8 +90,10 @@ class GitSync:
 
     # ------------------------------------------------------------------ restore
     def restore_if_newer(self, local_it):
-        state = self._fetch_state()
-        if not state or state.get("it", -1) <= local_it:
+        sha, state = self._remote_state()
+        if not isinstance(state, dict) or state.get("it", -1) <= local_it:
+            return None
+        if self._fetch_state() is None:  # now download the checkpoints for real
             return None
         for name in FILES:
             try:
@@ -61,6 +104,7 @@ class GitSync:
             with open(path + ".tmp", "wb") as f:
                 f.write(data)
             os.replace(path + ".tmp", path)
+        self._remember(sha)
         return state
 
     # ------------------------------------------------------------------ backup
@@ -82,8 +126,8 @@ class GitSync:
 
     def _push(self, it, level):
         try:
-            remote = self._fetch_state()
-            if remote and remote.get("run_id") != self.run_id and remote.get("it", -1) > it:
+            _, remote = self._remote_state()
+            if isinstance(remote, dict) and remote.get("run_id") != self.run_id and remote.get("it", -1) > it:
                 self.log(event="git_sync", ok=False, it=it,
                          error=f"backup on GitHub is further along (it {remote['it']} from "
                                f"{remote.get('host')}); not overwriting it")
@@ -109,6 +153,7 @@ class GitSync:
             commit = self._git("commit-tree", tree, "-m", f"Training checkpoint: iteration {it}, level {level}",
                                env=env).decode().strip()
             self._git("push", "-q", "-f", self.remote, f"{commit}:refs/heads/{self.branch}")
+            self._remember(commit)
             self.log(event="git_sync", ok=True, it=it, level=level, branch=self.branch)
         except Exception as e:  # never let a backup failure stop training
             self.log(event="git_sync", ok=False, it=it, error=str(e)[:300])
