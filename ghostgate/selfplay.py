@@ -24,6 +24,7 @@ import torch
 import torch.nn.functional as F
 
 from . import circuit as C
+from .crossplay import CrossPlay, discover
 from .gitsync import GitSync
 from .models import Attacker, Detector
 
@@ -232,7 +233,30 @@ def league_add(st, sd, n_recent, n_history):
 def atomic_save(obj, path):
     tmp = path + ".tmp"
     torch.save(obj, tmp)
+    for _ in range(40):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:  # Windows: a sibling trainer is reading this file (cross-play); retry
+            time.sleep(0.5)
     os.replace(tmp, path)
+
+
+@torch.no_grad()
+def crossplay_check(det, cp, level, thr, per=30):
+    """Catch rate on fresh trojans from each foreign attacker (a monitor, not part of the exam)."""
+    out = {}
+    frng = np.random.default_rng(31337 + level)
+    for name in cp.names():
+        gs, tries = [], 0
+        while len(gs) < per and tries < 3 * per:
+            tries += 1
+            r = attack(cp.get(name), frng, level)
+            if r["g"] is not None and r["rate"] <= EPS:
+                gs.append(r["g"])
+        if gs:
+            out[name] = round(evaluate(det, gs, thr=thr)["tpr"], 3)
+    return out
 
 
 # ------------------------------------------------------------------ main loop
@@ -274,6 +298,13 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     ap.add_argument("--git-sync", action="store_true",
                     help="back up checkpoints + log to the repo's `checkpoints` branch, and resume from it if it is newer")
     ap.add_argument("--sync-every-min", type=float, default=30.0, help="minutes between automatic backups")
+    ap.add_argument("--no-crossplay", action="store_true",
+                    help="don't train against the sibling repos' attackers (cross-play is on by default)")
+    ap.add_argument("--crossplay", nargs="*", default=None, metavar="NAME=CKPT",
+                    help="foreign attacker checkpoints (default: sibling folders' runs/<name>/latest.pt)")
+    ap.add_argument("--crossplay-frac", type=float, default=0.4,
+                    help="foreign-attacker trojans per batch, as a share of the own/league trojans")
+    ap.add_argument("--crossplay-reload", type=int, default=500, help="check for newer foreign attackers every N iters")
     if add_args:
         add_args(ap)
     args = ap.parse_args(argv)
@@ -356,6 +387,15 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
 
     bench, bench_att, calib = build_exam(st["level"])
 
+    cp, paths = None, {}
+    if not args.no_crossplay:
+        paths = dict(x.split("=", 1) for x in args.crossplay) if args.crossplay else discover(args.run_dir)
+        if paths:
+            cp = CrossPlay(paths, log)
+            cp.reload()
+    log(event="crossplay_ready" if cp and cp.atts else "crossplay_off",
+        attackers=cp.names() if cp else [], paths=paths)
+
     def checkpoint(path=ck_latest):
         atomic_save(dict(det=det.state_dict(), det_spec=detector_spec(det), att=att.state_dict(),
                          opt_d=opt_d.state_dict(),
@@ -412,6 +452,13 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                     r = attack(league_att, rng, lvl)
                     if r["g"] is not None and r["rate"] <= EPS:
                         data.append(r["g"])
+        if cp and cp.atts:  # cross-play: trojans from the other models' attackers
+            names = cp.names()
+            with torch.no_grad():
+                for j in range(max(2 * len(names), int(args.crossplay_frac * len(data)))):
+                    r = attack(cp.get(names[j % len(names)]), rng, lvl)
+                    if r["g"] is not None and r["rate"] <= EPS:
+                        data.append(r["g"])
         n_troj = len(data) + 12  # + 4 random, 4 stealthy, 4 camouflaged baseline trojans below
         # as many clean circuits as trojaned ones: otherwise "flag everything" is rewarded (false alarms)
         data += baseline_samples(rng, lvl, n_clean=n_troj, n_rand=4, n_stealth=4, n_camo=4)
@@ -434,6 +481,9 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                 it_per_s=round(20 / (time.time() - t0), 2))
             t0 = time.time()
 
+        if cp and st["it"] % args.crossplay_reload == 0:
+            cp.reload()
+
         if st["it"] % args.league_every == 0:
             league_add(st, compact(att.state_dict()), args.league_recent, args.league_history)
             if not st.get("exam_att"):  # fresh run: first trained attacker joins the exam (exam changes once)
@@ -453,6 +503,8 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                 live = [r["g"] for r in live if r["g"] is not None and r["rate"] <= EPS]
             m["live_attacker_detected"] = evaluate(det, live, thr=st["thr"])["tpr"] if live else None
             m["exam_attacker_caught"] = evaluate(det, bench_att, thr=st["thr"])["tpr"] if bench_att else None
+            if cp and cp.atts:  # monitor only (not part of the exam): catch rate on each foreign attacker
+                m["crossplay_caught"] = crossplay_check(det, cp, lvl, st["thr"])
             score = m["bal_acc"] + m["node_f1"]
             key = str(lvl)
             improved = score > st["best"].get(key, -1)

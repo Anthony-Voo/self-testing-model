@@ -84,6 +84,17 @@ Each exam upgrade (v2 adds camouflaged trojans, v3 adds frozen-attacker trojans,
 
 Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 
+## Cross-play (v0.4): every detector trains against every attacker
+
+Each trainer used to practise only against its own attacker, and was blind to tricks the others found
+(level-4 head-to-head: the GNN caught just 27% of the CNN attacker's trojans). Now each trainer also
+loads the latest attacker from the sibling folders next to its repo (`self-testing-model`, `CNN-model`,
+`RNN-model`, reading `runs/<name>/latest.pt`) and mixes their trojans into every training batch
+(`--crossplay-frac`, default 0.4 of the own/league trojans). Foreign attackers are reloaded when their
+checkpoint changes (`--crossplay-reload`, every 500 iters). Each eval logs `crossplay_caught`: the catch
+rate on fresh trojans from each foreign attacker (a monitor; the exam itself is unchanged, so best
+scores and levels carry over). `--no-crossplay` turns it off; `--crossplay gnn=PATH cnn=PATH` sets paths.
+
 ## GNN vs. CNN vs. RNN
 This repo is also the shared `ghostgate` package: circuits, trojans, attacker, exams, training loop and backup. The CNN and RNN detectors live in their own repos, [CNN-model](https://github.com/Anthony-Voo/CNN-model) and [RNN-model](https://github.com/Anthony-Voo/RNN-model), and install it as a dependency:
 ```bash
