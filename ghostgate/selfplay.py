@@ -29,7 +29,7 @@ from .gitsync import GitSync
 from .models import Attacker, Detector
 
 EPS = 1e-3  # max trigger activation rate under random vectors (else trivially caught by functional test)
-BENCH_VERSION = 4  # v2: + camouflaged trojans. v3: + frozen-attacker trojans. v4: calibrated decision cutoff
+BENCH_VERSION = 5  # v2: + camo trojans. v3: + frozen-attacker trojans. v4: calibrated cutoff. v5: live trojans only
 EXAM_ATTACKERS = 3  # frozen attacker snapshots in the exam
 EXAM_PER_ATTACKER = 50
 
@@ -85,7 +85,11 @@ def attack(att, rng, level, greedy=False):
     tc, trig, active = C.insert_trojan(c, a["victim"], a["triggers"], a["trig_style"], a["payload_style"],
                                        vals.mean(1))
     tv = C.simulate(tc, rng=rng)
-    return dict(logp=logp, ent=ent, g=graph(tc, tv), rate=float((tv[trig] == active).mean()), action=a)
+    rate = float((tv[trig] == active).mean())
+    dead = rate <= EPS and not C.is_live(tc, trig, active, tv, EPS)
+    if dead:  # can never fire: dead logic, not a trojan. Invalid, with the largest penalty
+        rate = 1.0
+    return dict(logp=logp, ent=ent, g=graph(tc, tv), rate=rate, action=a, dead=dead)
 
 
 def baseline_samples(rng, level, n_clean, n_rand, n_stealth, n_camo=0):
@@ -136,7 +140,7 @@ def exam_attacker_part(level, snapshots, att_hid, att_layers, seed=4242, per=EXA
         torch.manual_seed(seed + 1000 * level + j)
         made, tries = 0, 0
         with torch.no_grad():
-            while made < per and tries < 4 * per:
+            while made < per and tries < 20 * per:  # older attackers mostly made dead trojans: more tries
                 tries += 1
                 r = attack(att, rng, level)
                 if r["g"] is not None and r["rate"] <= EPS:
@@ -368,6 +372,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
                 shutil.copyfile(ck_best, os.path.join(args.run_dir, f"best_v{st.get('bench_version', 1)}.pt"))
             log(event="benchmark_upgraded", version=BENCH_VERSION, old_best=st["best"])
         st["bench_version"], st["best"], st["aced"] = BENCH_VERSION, {}, 0
+        st["recent"], st["since_best"] = [], 0  # level-up averages restart on the new exam
         st["exam_att"] = [sd for sd in st["league"][-EXAM_ATTACKERS:]]
     st.setdefault("recent", [])
     if args.reset_level is not None and st.get("reset_applied") != args.reset_level:
@@ -476,6 +481,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
         if st["it"] % 20 == 0:
             log(event="train", it=st["it"], level=lvl, det_loss=round(loss_d.item(), 4),
                 att_reward=round(float(rewards.mean()), 4), att_valid=len(valid) / len(ro),
+                att_dead=round(sum(r.get("dead", False) for r in ro) / len(ro), 3),
                 att_evasion=round(float(evade.mean()), 4) if valid else None,
                 att_caught=round(float((zt > st.get("thr", 0.0)).float().mean()), 3) if valid else None,
                 it_per_s=round(20 / (time.time() - t0), 2))

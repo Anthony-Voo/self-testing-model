@@ -254,14 +254,35 @@ def insert_trojan(c, victim, triggers, trig_style, payload_style, p1):
     return Circuit(types, fanins, outputs, labels), trig, active
 
 
-def random_trojan(rng, c, vals, eps, stealthy=False, tries=20, camo=False):
+def is_live(tc, trig, active, tv, eps):
+    """A real trojan: its trigger is rare (fires on <= eps of random vectors) AND can fire at all
+    (proved by ghostgate.sat). Rare-but-impossible triggers are dead logic, not trojans."""
+    from .sat import can_fire
+    return (tv[trig] == active).mean() <= eps and can_fire(tc, trig, active) is True
+
+
+def random_trojan(rng, c, vals, eps, stealthy=False, tries=40, camo=False):
     """Baseline (non-learned) trojan inserter. Returns (circuit, vals) or None.
     stealthy: many moderately-rare trigger nets. camo: few very rare nets, <=3-input gates,
-    payload absorbed into an existing gate (smallest possible footprint)."""
+    payload absorbed into an existing gate (smallest possible footprint).
+
+    Live by construction: one simulated input vector is picked as a witness, and trigger nets are
+    only chosen among nets sitting at their rare value on that vector, so the trigger provably fires
+    there. (Choosing rare nets independently mostly gave triggers that could never fire.)"""
     p1 = vals.mean(1)
     rare = np.minimum(p1, 1 - p1)
+    at_rare = vals == (p1 < 0.5)[:, None]  # [net, vector]: net sits at its rare value
     fo = c.fanouts()
     victims = np.flatnonzero(victim_candidates(c, fo))
+
+    def witness_pick(pool, k, weight=None):
+        cols = np.flatnonzero(at_rare[pool].sum(0) >= k)  # vectors where >= k pool nets are rare at once
+        if not len(cols):
+            return None
+        cand = pool[at_rare[pool, int(rng.choice(cols))]]
+        p = None if weight is None else weight(cand) / weight(cand).sum()
+        return rng.choice(cand, size=k, replace=False, p=p)
+
     for _ in range(tries):
         v = int(rng.choice(victims))
         cone = fanout_cone(c, v, fo)
@@ -271,29 +292,25 @@ def random_trojan(rng, c, vals, eps, stealthy=False, tries=20, camo=False):
             k = int(rng.integers(2, 6))
             if len(ok) < k:
                 continue
-            pool = ok[np.argsort(p1[ok])][: 4 * k]
-            trig = rng.choice(pool, size=k, replace=False)
-            tc, t, act = insert_trojan(c, v, [int(i) for i in trig], 3, 4, p1)
-            tv = simulate(tc, rng=rng)
-            if (tv[t] == act).mean() <= eps:
-                return tc, tv
-            continue
-        if stealthy:  # many moderately-rare nets: no single net looks suspicious
+            trig = witness_pick(ok[np.argsort(p1[ok])][: 4 * k], k)
+            ts, ps = 3, 4
+        elif stealthy:  # many moderately-rare nets: no single net looks suspicious
             k = int(rng.integers(5, 9))
             if len(allowed) < k:
                 continue
-            pool = allowed[np.argsort(np.abs(rare[allowed] - 0.25))][: 3 * k]
-            trig = rng.choice(pool, size=k, replace=False)
+            trig = witness_pick(allowed[np.argsort(np.abs(rare[allowed] - 0.25))][: 3 * k], k)
+            ts, ps = int(rng.integers(N_TRIG_STYLES)), int(rng.integers(4))
         else:
             k = int(rng.integers(3, 9))
             if len(allowed) < k:
                 continue
-            w = 0.55 - rare[allowed]
-            trig = rng.choice(allowed, size=k, replace=False, p=w / w.sum())
-        tc, t, act = insert_trojan(c, v, [int(i) for i in trig], int(rng.integers(N_TRIG_STYLES)),
-                                   int(rng.integers(4)), p1)  # classic payloads only (keeps old benchmark mix)
+            trig = witness_pick(allowed, k, weight=lambda n: 0.55 - rare[n])
+            ts, ps = int(rng.integers(N_TRIG_STYLES)), int(rng.integers(4))  # classic payloads only
+        if trig is None:
+            continue
+        tc, t, act = insert_trojan(c, v, [int(i) for i in trig], ts, ps, p1)
         tv = simulate(tc, rng=rng)
-        if (tv[t] == act).mean() <= eps:
+        if is_live(tc, t, act, tv, eps):
             return tc, tv
     return None
 

@@ -84,6 +84,21 @@ Each exam upgrade (v2 adds camouflaged trojans, v3 adds frozen-attacker trojans,
 
 Run the trojan correctness tests with `python -m tests.test_trojan`. Dormant trojans must not change any output.
 
+## Live trojans only (v0.5, exam v5)
+
+A trojan is only real if some input can actually fire its trigger. The old rule, "fires on at most
+0.1% of random inputs", was also met by triggers that can **never** fire: rare conditions that
+contradict each other (net A at its rare value forces net B away from its rare value). Checked with an
+exact solver, about 85% of the baseline random/camo trojans and about 87% of every trained attacker's
+trojans were such dead logic, and the trojan generator had learned to make nothing else.
+
+Now every trojan must pass `ghostgate.sat.can_fire`, a small exact circuit-SAT check (~1 ms):
+* baseline trojans are live by construction (trigger nets are chosen among nets at their rare value
+  on one simulated "witness" input) and then verified;
+* a learned attacker's dead trojan counts as invalid, with the largest penalty;
+* the exam is rebuilt from live trojans (v5). Levels and trained models are kept; each run's best
+  score restarts and the old best model is kept as `best_v4.pt`.
+
 ## Cross-play (v0.4): every detector trains against every attacker
 
 Each trainer used to practise only against its own attacker, and was blind to tricks the others found

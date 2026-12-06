@@ -6,3 +6,4 @@ runs/*/stdout.log
 runs/smoke/
 *.egg-info/
 runs/*/.sync_head
+runs/*
