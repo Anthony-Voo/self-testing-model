@@ -110,6 +110,35 @@ checkpoint changes (`--crossplay-reload`, every 500 iters). Each eval logs `cros
 rate on fresh trojans from each foreign attacker (a monitor; the exam itself is unchanged, so best
 scores and levels carry over). `--no-crossplay` turns it off; `--crossplay gnn=PATH cnn=PATH` sets paths.
 
+The transformer trojan generator from
+[ghostgate-trojan-maker](https://github.com/Anthony-Voo/ghostgate-trojan-maker) joins cross-play as
+`gen` when its package (`ghostgate_gen`) is installed and its folder sits next to this one. It builds
+triggers gate by gate instead of from templates, so it adds trojan shapes no other attacker makes.
+
+## Real designs in training (v0.6)
+
+Trained only on random synthetic circuits, the detectors flagged hundreds of clean gates on real
+hardware (CSAW'26 Challenge 2 Ascon engine: ~300 per detector; Challenge 1 crypto core: ~20% of all
+gates for the CNN/RNN). Now 30% of training circuits (`--real-frac`) are random connected **windows cut
+out of real gate-level designs**, sized to the current level, with trojans inserted into them the same
+way as into synthetic circuits. The designs ship inside the package (`ghostgate/designs/`, gzipped
+`.bench`): CSAW'26 challenge modules (Ascon engine, FIR filter, SPI and I2C controllers) and the
+MIT-licensed [EPFL combinational benchmarks](https://github.com/lsils/benchmarks) (adders,
+multipliers, shifters, arbiters, decoders, routers, ...). `tools/` has the yosys recipe to add more.
+
+The **exam stays synthetic**, so scores before and after are comparable. Instead, every eval logs
+`real_eval`, a test on hardware the detector never trained on (`--real-holdout`, default the Challenge 1
+crypto core and the EPFL `i2c` and `max` designs):
+
+* `windows`: catch rate, false alarms and AUC on fixed windows of the held-out designs (clean + trojaned).
+* `csaw_c1_crypto_core_clean`: how many gates of the clean Challenge 1 core get flagged (all false alarms).
+* `csaw_c1_crypto_core_trojan`: the same core with the **real, human-made Challenge 1 trojan** (a
+  two-word "knock" that leaks the device key). `first_trojan_rank` is where its most suspicious trojan
+  gate ranks among all 5,889 gates (1 = the detector's top suspect is the trojan), `trojan_flagged` /
+  `clean_flagged` count flagged trojan and clean gates.
+
+`--real-frac 0` turns real designs off.
+
 ## GNN vs. CNN vs. RNN
 This repo is also the shared `ghostgate` package: circuits, trojans, attacker, exams, training loop and backup. The CNN and RNN detectors live in their own repos, [CNN-model](https://github.com/Anthony-Voo/CNN-model) and [RNN-model](https://github.com/Anthony-Voo/RNN-model), and install it as a dependency:
 ```bash

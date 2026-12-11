@@ -7,6 +7,10 @@ repos' checkpoints (folders next to its own: self-testing-model, CNN-model, RNN-
 their trojans into its training batches. The attackers are reloaded whenever their checkpoint file
 changes, so each detector keeps up with the others' newest tricks. Nothing is shared over the
 network: it only reads the sibling folders' runs/<name>/latest.pt on the same machine.
+
+The transformer trojan generator (ghostgate-trojan-maker) joins as "gen" when its package
+(ghostgate_gen) is installed: its trojans are built gate by gate instead of from templates, so they
+add shapes none of the GNN-style attackers make. If ghostgate_gen isn't importable it is skipped.
 """
 import os
 import time
@@ -17,7 +21,8 @@ from . import circuit as C
 from .models import Attacker
 
 # sibling repo folder (lower case) -> short name
-SIBLINGS = {"self-testing-model": "gnn", "cnn-model": "cnn", "rnn-model": "rnn"}
+SIBLINGS = {"self-testing-model": "gnn", "cnn-model": "cnn", "rnn-model": "rnn",
+            "ghostgate-trojan-maker": "gen"}
 
 
 def repo_root(path):
@@ -73,6 +78,25 @@ def load_attacker(path, retries=5):
     return att, ck["state"]["it"]
 
 
+def load_generator(path, retries=5):
+    """The trojan generator from ghostgate-trojan-maker (needs its package, ghostgate_gen)."""
+    from ghostgate_gen.model import Generator  # optional dependency: ImportError -> generator skipped
+    for i in range(retries):
+        try:
+            ck = torch.load(path, map_location="cpu", weights_only=False)
+            break
+        except Exception:
+            if i == retries - 1:
+                raise
+            time.sleep(2)
+    gen = Generator(**ck["config"])
+    gen.load_state_dict(ck["gen"])
+    gen.eval()
+    for p in gen.parameters():
+        p.requires_grad_(False)
+    return gen, ck["state"]["it"]
+
+
 class CrossPlay:
     def __init__(self, paths, log):
         self.paths, self.log, self.atts = dict(paths), log, {}
@@ -84,7 +108,7 @@ class CrossPlay:
                 mt = os.path.getmtime(p)
                 if name in self.atts and self.atts[name][2] == mt:
                     continue
-                att, it = load_attacker(p)
+                att, it = (load_generator if name == "gen" else load_attacker)(p)
                 self.atts[name] = (att, it, mt)
                 self.log(event="crossplay_attacker_loaded", name=name, it=it)
             except Exception as e:
@@ -95,3 +119,13 @@ class CrossPlay:
 
     def get(self, name):
         return self.atts[name][0]
+
+    def sample(self, name, rng, level):
+        """One trojan attempt by foreign model `name`: {"g": graph or None, "rate": trigger rate, ...}."""
+        if name == "gen":
+            from ghostgate_gen.train import rollout
+            with torch.no_grad():
+                return rollout(self.get(name), rng, level)
+        from .selfplay import attack
+        with torch.no_grad():
+            return attack(self.get(name), rng, level)

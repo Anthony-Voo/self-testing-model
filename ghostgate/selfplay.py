@@ -10,8 +10,12 @@ Honesty mechanisms (so "getting better" means something):
     is never the safe bet (keeps false alarms down).
   * When the AVERAGE of the last few exams clears the bar (and the live attacker is caught), difficulty
     goes up (bigger circuits, new exam), so there is always something left to learn.
+  * Training also uses windows cut out of REAL hardware designs (ghostgate.realdesigns), but the exam
+    stays synthetic, so scores before and after stay comparable. Whole designs that are never trained
+    on (and a real, human-made trojan) are scored separately at every eval (`real_eval`).
 """
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -24,6 +28,7 @@ import torch
 import torch.nn.functional as F
 
 from . import circuit as C
+from . import realdesigns as RD
 from .crossplay import CrossPlay, discover
 from .gitsync import GitSync
 from .models import Attacker, Detector
@@ -40,8 +45,26 @@ def level_cfg(level):
     return dict(gates=(int(30 * s), int(120 * s)), inputs=(8, int(min(32 * s, 256))))
 
 
+# Real-design windows for TRAINING (set by main). Off while building exams and monitors, so those stay
+# exactly as before (and draw the same random numbers) whether or not real designs are in use.
+REAL = {"lib": None, "frac": 0.0, "on": True}
+
+
+@contextlib.contextmanager
+def synthetic_only():
+    was = REAL["on"]
+    REAL["on"] = False
+    try:
+        yield
+    finally:
+        REAL["on"] = was
+
+
 def clean_circuit(rng, level):
     cfg = level_cfg(level)
+    lib = REAL["lib"]
+    if lib is not None and REAL["on"] and REAL["frac"] > 0 and rng.random() < REAL["frac"]:
+        return lib.window(rng, int(rng.integers(*cfg["gates"])))
     return C.random_circuit(rng, int(rng.integers(*cfg["inputs"])), int(rng.integers(*cfg["gates"])))
 
 
@@ -255,12 +278,80 @@ def crossplay_check(det, cp, level, thr, per=30):
         gs, tries = [], 0
         while len(gs) < per and tries < 3 * per:
             tries += 1
-            r = attack(cp.get(name), frng, level)
+            r = cp.sample(name, frng, level)
             if r["g"] is not None and r["rate"] <= EPS:
                 gs.append(r["g"])
         if gs:
             out[name] = round(evaluate(det, gs, thr=thr)["tpr"], 3)
     return out
+
+
+def real_holdout_set(lib, level, n=60, seed=5150):
+    """Fixed test windows from the HELD-OUT real designs: n clean + n with baseline trojans."""
+    if lib is None or not len(lib):
+        return []
+    rng = np.random.default_rng(seed + 1000 * level)
+    cfg = level_cfg(level)
+    clean, troj, tries = [], [], 0
+    while len(clean) < n:
+        c = lib.window(rng, int(rng.integers(*cfg["gates"])))
+        clean.append(graph(c, C.simulate(c, rng=rng)))
+    while len(troj) < n and tries < 10 * n:
+        tries += 1
+        c = lib.window(rng, int(rng.integers(*cfg["gates"])))
+        k = len(troj) % 3
+        r = C.random_trojan(rng, c, C.simulate(c, rng=rng), EPS, stealthy=k == 1, camo=k == 2)
+        if r:
+            troj.append(graph(*r))
+    return clean + troj
+
+
+@torch.no_grad()
+def real_eval(det, thr, windows, probes):
+    """Monitor on hardware the detector never trained on (not part of the exam, never used for 'best').
+    windows: held-out real-design windows (clean + trojaned) -> catch rate, false alarms, AUC.
+    probes: whole designs (name, graph, trojan-gate mask or None) -> clean gates flagged, and for a real
+    trojan the rank of its most suspicious gate (1 = the detector's top suspect is trojan logic)."""
+    out = {}
+    if windows:
+        m = evaluate(det, windows, thr=thr)
+        out["windows"] = {k: round(m[k], 4) for k in ("tpr", "fpr", "bal_acc", "auc", "node_f1")}
+    det.eval()
+    for name, g, truth in probes:
+        z = det(g["x"], g["src"], g["dst"]).numpy()
+        flag = z > thr
+        rec = {"gates": int(len(z)), "flagged": int(flag.sum())}
+        if truth is not None:
+            order = np.argsort(-z)
+            rec["trojan_gates"] = int(truth.sum())
+            rec["trojan_flagged"] = int((flag & truth).sum())
+            rec["clean_flagged"] = int((flag & ~truth).sum())
+            rec["first_trojan_rank"] = int(np.flatnonzero(truth[order])[0]) + 1
+            rec["trojan_in_top20"] = int(truth[order[:20]].sum())
+        out[name] = rec
+    det.train()
+    return out
+
+
+def load_probes(folder):
+    """Whole real designs for real_eval: every .bench(.gz) in `folder`; a <name>.truth file next to one
+    lists its trojan gates (net names, one per line)."""
+    probes = []
+    if not folder or not os.path.isdir(folder):
+        return probes
+    for f in sorted(os.listdir(folder)):
+        name = RD.design_name(f)
+        if name is None:
+            continue
+        c = RD.read_bench(os.path.join(folder, f))
+        g = graph(c, C.simulate(c, rng=np.random.default_rng(0)))
+        truth = None
+        tp = os.path.join(folder, name + ".truth")
+        if os.path.exists(tp):
+            want = {l.strip() for l in open(tp) if l.strip()}
+            truth = np.array([nm in want for nm in c.names])
+        probes.append((name, g, truth))
+    return probes
 
 
 # ------------------------------------------------------------------ main loop
@@ -309,6 +400,13 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     ap.add_argument("--crossplay-frac", type=float, default=0.4,
                     help="foreign-attacker trojans per batch, as a share of the own/league trojans")
     ap.add_argument("--crossplay-reload", type=int, default=500, help="check for newer foreign attackers every N iters")
+    ap.add_argument("--real-designs", default=None,
+                    help="folder of real gate-level designs (.bench/.bench.gz) to cut training windows from "
+                         "(default: designs/ in the self-testing-model repo; '' to turn off)")
+    ap.add_argument("--real-frac", type=float, default=0.3,
+                    help="share of training circuits that are windows of real designs (the exam stays synthetic)")
+    ap.add_argument("--real-holdout", default="csaw_c1,epfl_i2c,epfl_max",
+                    help="comma-separated design-name prefixes never trained on, kept for real_eval")
     if add_args:
         add_args(ap)
     args = ap.parse_args(argv)
@@ -384,10 +482,27 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
     rng = np.random.default_rng(args.seed + st["it"])
     torch.manual_seed(args.seed + st["it"]); random.seed(args.seed + st["it"])
     league_att = Attacker(C.NUM_FEATURES, args.att_hid, args.att_layers)
+    # real designs: training windows from most of them; the held-out ones (and whole-design probes) are
+    # only ever used for the real_eval monitor
+    rdir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "designs") if args.real_designs is None \
+        else args.real_designs
+    hold = tuple(x.strip() for x in args.real_holdout.split(",") if x.strip())
+    train_lib = RD.Library(RD.load_folder(rdir, skip_prefixes=hold)) if rdir else None
+    hold_lib = RD.Library({k: v for k, v in RD.load_folder(rdir).items() if k.startswith(hold)}) \
+        if rdir and hold else None
+    REAL["lib"] = train_lib if train_lib is not None and len(train_lib) else None
+    REAL["frac"] = args.real_frac
+    probes = load_probes(os.path.join(rdir, "probes")) if rdir else []
+    log(event="real_designs", train=train_lib.names if train_lib else [], frac=args.real_frac,
+        holdout=hold_lib.names if hold_lib else [], probes=[p[0] for p in probes])
+    real_windows = {}
+
     def build_exam(level):
-        base = make_benchmark(level)
-        extra = exam_attacker_part(level, st.get("exam_att", []), args.att_hid, args.att_layers)
-        calib = calibration_set(level, st.get("exam_att", []), args.att_hid, args.att_layers)
+        with synthetic_only():  # exam + practice set don't change (or draw different randoms) with real designs
+            base = make_benchmark(level)
+            extra = exam_attacker_part(level, st.get("exam_att", []), args.att_hid, args.att_layers)
+            calib = calibration_set(level, st.get("exam_att", []), args.att_hid, args.att_layers)
+        real_windows[level] = real_holdout_set(hold_lib, level)
         return base + extra, extra, calib
 
     bench, bench_att, calib = build_exam(st["level"])
@@ -461,7 +576,7 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             names = cp.names()
             with torch.no_grad():
                 for j in range(max(2 * len(names), int(args.crossplay_frac * len(data)))):
-                    r = attack(cp.get(names[j % len(names)]), rng, lvl)
+                    r = cp.sample(names[j % len(names)], rng, lvl)
                     if r["g"] is not None and r["rate"] <= EPS:
                         data.append(r["g"])
         n_troj = len(data) + 12  # + 4 random, 4 stealthy, 4 camouflaged baseline trojans below
@@ -504,13 +619,16 @@ def main(argv=None, make_detector=None, add_args=None, default_run_dir="runs/def
             st["thr"] = calibrate(det, calib)  # re-tune the cutoff on practice circuits, then sit the exam
             m = evaluate(det, bench, thr=st["thr"])
             m["cutoff_logit"] = st["thr"]
-            with torch.no_grad():  # can the *live* attacker (greedy) still fool it on fresh circuits?
+            with torch.no_grad(), synthetic_only():  # can the *live* attacker still fool it on fresh circuits?
                 live = [attack(att, rng, lvl, greedy=True) for _ in range(40)]
                 live = [r["g"] for r in live if r["g"] is not None and r["rate"] <= EPS]
             m["live_attacker_detected"] = evaluate(det, live, thr=st["thr"])["tpr"] if live else None
             m["exam_attacker_caught"] = evaluate(det, bench_att, thr=st["thr"])["tpr"] if bench_att else None
             if cp and cp.atts:  # monitor only (not part of the exam): catch rate on each foreign attacker
-                m["crossplay_caught"] = crossplay_check(det, cp, lvl, st["thr"])
+                with synthetic_only():
+                    m["crossplay_caught"] = crossplay_check(det, cp, lvl, st["thr"])
+            if real_windows.get(lvl) or probes:  # monitor only: hardware it never trained on
+                m["real_eval"] = real_eval(det, st["thr"], real_windows.get(lvl), probes)
             score = m["bal_acc"] + m["node_f1"]
             key = str(lvl)
             improved = score > st["best"].get(key, -1)
